@@ -165,6 +165,12 @@ export function buildRegistrationFormHtml(student: any = null) {
     margin: 0;
     letter-spacing: 0.1px;
   }
+  .form-subtitle-bn {
+    font-size: 11px;
+    font-weight: 700;
+    color: #dc2626;
+    margin: 2px 0 0 0;
+  }
   .rules-title {
     font-size: 14px;
     font-weight: 700;
@@ -363,8 +369,10 @@ export function buildRegistrationFormHtml(student: any = null) {
         <img src="${AL_AMEEN_ROUND_LOGO_BASE64}" class="header-logo" />
         <div class="header-content">
           <h1 class="school-title">Al-Ameen Mission Academy, Memari</h1>
+          <div style="font-size: 11px; font-weight: 600; color: #334155; margin: 1px 0 2px 0;">(Head Off: Al-Ameen Mission, Khalatpur)</div>
           <h2 class="form-title">Student Registration Form</h2>
           <div class="form-subtitle">( PLEASE FILL UP THIS FORM IN ALL CAPITAL LETTERS AND USE A BLUE PEN )</div>
+          <div class="form-subtitle-bn">( ইংরেজি বড় হাতের অক্ষরে এই ফর্মটি ফিলাপ করুন। )</div>
         </div>
       </div>
 
@@ -465,9 +473,10 @@ export function buildRegistrationFormHtml(student: any = null) {
       <div class="form-box">
         <div class="box-title">Visitor 1 Details (without Father &amp; Mother)</div>
         <div class="row">
-          <div class="f" style="flex: 1.5;"><span class="lbl">Name</span>${val(v1.visitor_name)}</div>
-          <div class="f" style="flex: 1.2;"><span class="lbl">Relation</span>${val(v1.relation)}</div>
-          <div class="f" style="flex: 1.2;"><span class="lbl">Mobile</span>${val(v1.mobile_number)}</div>
+          <div class="f" style="flex: 1.4;"><span class="lbl">Name</span>${val(v1.visitor_name)}</div>
+          <div class="f" style="flex: 1.0;"><span class="lbl">Relation</span>${val(v1.relation)}</div>
+          <div class="f" style="flex: 1.1;"><span class="lbl">Mobile</span>${val(v1.mobile_number)}</div>
+          <div class="f" style="flex: 1.2;"><span class="lbl">Aadhar No.</span>${val(v1.aadhaar_no || v1.aadhar_no)}</div>
         </div>
         <div class="row">
           <div class="f" style="flex: 1.5;"><span class="lbl">Village</span>${val(v1.village)}</div>
@@ -482,9 +491,10 @@ export function buildRegistrationFormHtml(student: any = null) {
         </div>
         <div class="divider-title">Visitor 2 Details (without Father &amp; Mother)</div>
         <div class="row">
-          <div class="f" style="flex: 1.5;"><span class="lbl">Name</span>${val(v2.visitor_name)}</div>
-          <div class="f" style="flex: 1.2;"><span class="lbl">Relation</span>${val(v2.relation)}</div>
-          <div class="f" style="flex: 1.2;"><span class="lbl">Mobile</span>${val(v2.mobile_number)}</div>
+          <div class="f" style="flex: 1.4;"><span class="lbl">Name</span>${val(v2.visitor_name)}</div>
+          <div class="f" style="flex: 1.0;"><span class="lbl">Relation</span>${val(v2.relation)}</div>
+          <div class="f" style="flex: 1.1;"><span class="lbl">Mobile</span>${val(v2.mobile_number)}</div>
+          <div class="f" style="flex: 1.2;"><span class="lbl">Aadhar No.</span>${val(v2.aadhaar_no || v2.aadhar_no)}</div>
         </div>
         <div class="row">
           <div class="f" style="flex: 1.5;"><span class="lbl">Village</span>${val(v2.village)}</div>
@@ -541,6 +551,7 @@ export function buildRegistrationFormHtml(student: any = null) {
         <img src="${AL_AMEEN_ROUND_LOGO_BASE64}" class="header-logo" />
         <div class="header-content">
           <h1 class="school-title">Al-Ameen Mission Academy, Memari</h1>
+          <div style="font-size: 11px; font-weight: 600; color: #334155; margin: 1px 0 2px 0;">(Head Off: Al-Ameen Mission, Khalatpur)</div>
           <div class="rules-title">STUDENT AND GUARDIAN MUST FOLLOW MISSION RULES AND REGULATIONS</div>
           <div class="header-divider"></div>
         </div>
@@ -550,17 +561,18 @@ export function buildRegistrationFormHtml(student: any = null) {
       <div class="rules-box">
         <div class="rules-header">শিক্ষার্থী হিসেবে মেনে চলবো</div>
         <div class="rules-list">
-          <div class="rule-item">১) ফজর ওয়াক্ত শেষ হওয়ার আগে ঘুম থেকে উঠবো এবং রাত্রি ১১:৩০ সময় ঘুমোতে যাব তারপর পড়ার আবেদন করবো না।</div>
+          <div class="rule-item">১) ফজর ওয়াক্ত শেষ হওয়ার আগে ঘুম থেকে উঠবো এবং রাত্রি ১১:০০ সময় ঘুমোতে যাব তারপর পড়ার আবেদন করবো না।</div>
           <div class="rule-item">২) প্রতিদিন পাঁচ ওয়াক্ত সালাত আদায় করবো, রোজার সময় রোজা এবং তালিমে উপস্থিত থাকবো।</div>
           <div class="rule-item">৩) শিক্ষক, শিক্ষিকা এবং শিক্ষাকর্মীদের সঙ্গে ভদ্র আচরণ করবো এবং তাঁদের নির্দেশ মেনে চলবো।</div>
-          <div class="rule-item">৪) মিশনে শালীন পোষাক পড়বো ছেলেদের পোষাক, জিন্স, লেগিন্স, নাইটি (দিনে) ইত্যাদি পরবো না।</div>
+          <div class="rule-item">৪) মিশনে শালীন পোষাক পড়বো ছেলেদের পোষাক, জিন্স, নাইটি (দিনে) ইত্যাদি পরবো না।</div>
           <div class="rule-item">৫) মিশনে পড়াশোনার পরিবেশ নষ্ট করবো না এবং প্রতিদিন পড়া তৈরি করবো।</div>
-          <div class="rule-item">৬) অপর কোন অভিভাবকের মোবাইল ব্যবহার করবো না।</div>
+          <div class="rule-item">৬) অপর কোন অভিভাবকের মোবাইল ব্যবহার করবো না। করলে মিশন থেকে দুই সপ্তাহ ফোন বন্ধ থাকবে।</div>
           <div class="rule-item">৭) কখনও যদি আমার কাছে মোবাইল ফোন, অবাঞ্ছিত পত্র পত্রিকা বা ইলেকট্রনিক্স দ্রব্য পাওয়া যায় তাহলে মিশন আমাকে বিতারিত করলে তাতে আমার কোনোও আপত্তি থাকবে না।</div>
-          <div class="rule-item">৮) মিশনে সিনেমা দেখার অনুরোধ করবো না এবং কোন অনুষ্ঠানে নাচার আবেদন করব না।</div>
+          <div class="rule-item">৮) মিশনে কোন অনুষ্ঠানে নাচার আবেদন করব না।</div>
           <div class="rule-item">৯) মিশনে আসা বা মিশন থেকে বাড়ি যাওয়ার সময় মিশনের ইউনিফর্ম পড়ে যাতায়াত করব।</div>
           <div class="rule-item">১০) মিশন থেকে দেওয়া খাবার ডাইনিং এ বসে খাব। রুমে নিয়ে যাব না।</div>
           <div class="rule-item">১১) মিশনের সমন্ত নিয়ম মেনে চলবো নিয়ম না মানতে পারলে মিশন থেকে TC নিয়ে চলে যাব।</div>
+          <div class="rule-item">১২) বিনা অনুমতিতে অপর রুমে যাবো না।</div>
         </div>
         <div class="rules-bottom">
           <div class="accept-badge">* উপরের সমস্ত নিয়ম মেনে চলব</div>
@@ -577,10 +589,10 @@ export function buildRegistrationFormHtml(student: any = null) {
         <div class="rules-list">
           <div class="rule-item">১) সাক্ষাতের দিন ছাড়া অন্য দিন আমি বা আমার প্রতিনিধি সাক্ষাত করতে আসবো না এবং ছাত্রীদের রুমে যাওয়ার অনুরোধ করবো না। কোনো সময় আমার মোবাইল অন্য কোনো ছাত্রীকে দেবো না অন্যথায় মেয়েকে একমাসের ছুটি নিয়ে বাড়ি যেতে বাধ্য থাকব।</div>
           <div class="rule-item">২) প্রতি মাসের ফীজ সেই মাসের ১০ তারিখের মধ্যে দিয়ে দেবো, না দিলে প্রতিদিন নির্দিষ্ট হারে লেট ফাইন দিতে বাধ্য থাকবো।</div>
-          <div class="rule-item">৩) মিশন ছুটি পড়ার আগেরদিন ছুটি নেওয়ার আবেদন জানাবো না এবং রাখতে আসার দিন না আসলে (তা যে কোনো কারণের জন্যই হোক) প্রতিদিন ৩০০/- (তিনশ টাকা) হিসাবে ফাইন সহ ছাত্রীকে মিশনে রেখে যাবো।</div>
+          <div class="rule-item">৩) মিশন ছুটি পড়ার আগেরদিন ছুটি নেওয়ার আবেদন জানাবো না এবং রাখতে আসার দিন না আসলে (তা যে কোনো কারণের জন্যই হোক) প্রতিদিন ৫০০/- (পাঁচশ টাকা) হিসাবে ফাইন সহ ছাত্রীকে মিশনে রেখে যাবো।</div>
           <div class="rule-item">৪) মোবাইল নম্বর বা কোন ডকুমেন্ট পরিবর্তন করলে তা মিশনের অফিসে অবশ্যই জানাবো</div>
           <div class="rule-item">৫) ছাত্রীর চিকিৎসার জন্য মিশন কর্তৃপক্ষ আসতে বললে ছাত্রীকে বাড়ি নিয়ে গিয়ে চিকিৎসা করিয়ে সুস্থ করে রেখে যাবো।</div>
-          <div class="rule-item">৬) মিশনে এলে অবশ্যই ভিজিটিং কার্ড নিয়ে আসব।</div>
+          <div class="rule-item">৬) সাক্ষাতের দিন নির্দিষ্ট সময়ে দেখা করতে আসব, আগে এসে মিশনে Rest নেওয়ার অনুরোধ করবো না।</div>
           <div class="rule-item">৭) অভিভাবকদের কুপন কেটে খেতে হবে, মেয়েদের খাবার খাওয়া যাবেনা।</div>
           <div class="rule-item">৮) মিশনের নিয়ম / পড়াশুনা / থাকা খাওয়া ইত্যাদি পছন্দ না হলে মিশনে এসে T.C এর আবেদন জানাবো। E.Mail, whatsapp এ গ্রহণযোগ্য নয়। আবেদন জানানোর মাস পর্যন্ত মাসিক ফীজ দিতে বাধ্য থাকবো।</div>
         </div>
