@@ -649,23 +649,6 @@ export default function Guardian() {
         </View>
       </View>
 
-      {/* PRAYER TIMETABLE BANNER */}
-      <TouchableOpacity style={styles.prayerBanner} onPress={() => setPrayerModal(true)}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-          <Text style={{ fontSize: 22 }}>🕌</Text>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text style={styles.prayerBannerTitle}>নামাজের সময়সূচি (হানাফী মাযহাব)</Text>
-              <Text style={styles.prayerBadge}>{prayerSchedule.currentWaqt.split(' ')[1] || 'ওয়াক্ত'}</Text>
-            </View>
-            <Text style={styles.prayerBannerSub}>{prayerSchedule.bengaliDate} · {prayerSchedule.hijriDate}</Text>
-          </View>
-        </View>
-        <View style={styles.prayerBannerBtn}>
-          <Text style={styles.prayerBannerBtnText}>সময় দেখুন →</Text>
-        </View>
-      </TouchableOpacity>
-
       {/* MAIN TABS */}
       <View style={styles.menuWrap}>
         <ScrollView
