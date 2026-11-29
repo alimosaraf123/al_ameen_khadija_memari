@@ -650,18 +650,19 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
     const c1 = getContentBounds(img1);
     const c2 = getContentBounds(img2);
 
-    // Pack both Front & Back cleanly onto 1 single portrait A4 page (1240 x 1754 @ 150 DPI)
-    const A4_W = 1240;
-    const A4_H = 1754;
-    const padX = 56;
-    const padY = 56;
-    const gap = 44;
+    // Pack both Front & Back cleanly onto a high-definition portrait A4 page (2480 x 3508 @ 300 DPI)
+    // Ensures small text, back-side address, and IDs remain crisp and legible while keeping file size ~500KB-800KB
+    const A4_W = 2480;
+    const A4_H = 3508;
+    const padX = 110;
+    const padY = 110;
+    const gap = 80;
     const maxW = A4_W - padX * 2;
     const maxTotalH = A4_H - padY * 2 - gap;
 
-    let w1 = Math.min(maxW, Math.max(c1.sw, Math.round(maxW * 0.88)));
+    let w1 = Math.min(maxW, Math.max(c1.sw, Math.round(maxW * 0.90)));
     let h1 = Math.round((c1.sh / c1.sw) * w1);
-    let w2 = Math.min(maxW, Math.max(c2.sw, Math.round(maxW * 0.88)));
+    let w2 = Math.min(maxW, Math.max(c2.sw, Math.round(maxW * 0.90)));
     let h2 = Math.round((c2.sh / c2.sw) * w2);
 
     if (h1 + h2 > maxTotalH) {
@@ -677,6 +678,8 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
     canvas.height = A4_H;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas not supported in this browser');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, A4_W, A4_H);
 
@@ -686,11 +689,11 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
 
     ctx.drawImage(img1, c1.sx, c1.sy, c1.sw, c1.sh, x1, startY, w1, h1);
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(padX, startY + h1 + Math.floor(gap / 2), maxW, 2);
+    ctx.fillRect(padX, startY + h1 + Math.floor(gap / 2), maxW, 3);
     ctx.drawImage(img2, c2.sx, c2.sy, c2.sw, c2.sh, x2, startY + h1 + gap, w2, h2);
 
     const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create merged image'))), 'image/jpeg', 0.92);
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create merged image'))), 'image/jpeg', 0.90);
     });
     const fileName = `${outputPrefix}_front_back.jpg`;
     const fileObj = typeof File !== 'undefined' ? new File([blob], fileName, { type: 'image/jpeg' }) : blob;
