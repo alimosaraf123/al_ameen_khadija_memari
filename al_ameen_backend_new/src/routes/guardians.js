@@ -145,20 +145,9 @@ router.get(
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
 
-    const classId = feeClassId(student.class_name);
-    if (!classId) {
-      return res.status(400).json({ success: false, message: 'This student class is not mapped with the fee payment website' });
-    }
-
-    const token = jwt.sign(
-      { purpose: 'guardian_fee_payment', registrationNo: student.registration_no, classId },
-      process.env.JWT_SECRET,
-      { expiresIn: '2m' }
-    );
-
     res.json({
       success: true,
-      payment_path: '/api/guardians/fee-payment/open?token=' + encodeURIComponent(token),
+      payment_url: 'https://alameenmission.net/fee_payment/?reg=' + encodeURIComponent(student.registration_no),
     });
   })
 );
@@ -211,24 +200,10 @@ router.get('/fee-payment/open', asyncHandler(async (req, res) => {
     return res.status(401).type('html').send('<h2>Invalid fee-payment link.</h2>');
   }
 
-  const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[char]);
-
-  const registrationNo = escapeHtml(payload.registrationNo);
-  const classId = escapeHtml(payload.classId);
-  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>Opening Fee Payment</title></head><body>' +
-    '<p>Opening the student fee details...</p>' +
-    '<form id="fee-payment" method="post" action="https://alameenmission.net/fees_payment/fees_memari/">' +
-    '<input type="hidden" name="regno" value="' + registrationNo + '">' +
-    '<input type="hidden" name="classid" value="' + classId + '">' +
-    '<input type="hidden" name="search" value="SEARCH">' +
-    '<noscript><button type="submit">Open Fee Details</button></noscript></form>' +
-    '<script>document.getElementById("fee-payment").submit();</script></body></html>';
-
-  res.set('Cache-Control', 'no-store').type('html').send(html);
+  res.set('Cache-Control', 'no-store').redirect(
+    302,
+    'https://alameenmission.net/fee_payment/?reg=' + encodeURIComponent(payload.registrationNo || '')
+  );
 }));
 
 router.get('/fee-receipt/open', asyncHandler(async (req, res) => {

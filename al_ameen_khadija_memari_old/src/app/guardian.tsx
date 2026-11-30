@@ -156,11 +156,11 @@ export default function Guardian() {
 
     try {
       const result = await api('/api/guardians/student/' + student.id + '/fee-payment-link');
-      if (!result?.payment_path) {
+      if (!result?.payment_url) {
         throw new Error('Fee payment link could not be created.');
       }
-      if (Platform.OS === 'web') await Linking.openURL(API_BASE + result.payment_path);
-      else await WebBrowser.openBrowserAsync(API_BASE + result.payment_path);
+      if (Platform.OS === 'web') await Linking.openURL(result.payment_url);
+      else await WebBrowser.openBrowserAsync(result.payment_url);
     } catch (e: any) {
       Alert.alert('Fee Payment', e.message || 'Unable to open the fee payment page.');
     }

@@ -1,5 +1,5 @@
 const MONTHLY_FEES_URL =
-  'https://alameenmission.net/fees_payment/fees_memari/';
+  'https://alameenmission.net/fee_payment/';
 
 const FEES_RECEIPT_URL =
   'https://alameenmission.net/fees_receipt/';
@@ -270,6 +270,50 @@ function duesThroughMonth(rows, throughMonth) {
   });
 }
 async function getMonthlyFeeDue(student, {throughMonth}={}) {
+      // Guardian Dashboard now uses the replacement fee-payment page. It
+      // accepts the registration number directly and no longer needs the old
+      // class-selection POST flow.
+      const paymentUrl = `${MONTHLY_FEES_URL}?reg=${encodeURIComponent(String(student.registration_no).trim())}`;
+      const newPageResponse = await fetch(paymentUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!newPageResponse.ok) throw new Error(`Fees website returned ${newPageResponse.status}`);
+
+      const newHtml = await newPageResponse.text();
+      const newText = cleanHtmlText(newHtml);
+      const newNameMatch = newHtml.match(/class=["']n["'][^>]*>([\s\S]*?)<\/div>/i);
+      const newWebsiteStudentName = newNameMatch ? cleanHtmlText(newNameMatch[1]) : null;
+      const newTotalMatch = newText.match(/Total\s+dues?\D*([0-9,]+(?:\.\d+)?)/i);
+      const newTotalDue = newTotalMatch ? Number(newTotalMatch[1].replace(/,/g, '')) : 0;
+      const periodMatch = newText.match(/Monthly fees due for:\s*([^]+?)(?=\s+Step 1:|$)/i);
+      const newMonthlyDues = newTotalDue > 0 ? [{
+        month_year: periodMatch ? periodMatch[1].trim() : 'Current due',
+        amount: newTotalDue,
+        description: 'Student Hostel Fee',
+      }] : [];
+
+      return {
+        success: true,
+        student: {
+          id: student.id,
+          registration_no: student.registration_no,
+          student_name: student.student_name,
+          website_student_name: newWebsiteStudentName,
+          class_name: student.class_name,
+          stream: student.stream,
+          fees_class_id: null,
+          fees_class_name: null,
+        },
+        monthly_dues: newMonthlyDues,
+        total_due: newTotalDue,
+        payment_url: paymentUrl,
+        receipt_url: FEES_RECEIPT_URL,
+        checked_at: new Date().toISOString(),
+      };
+
+      // Legacy parser below is intentionally retained for reference only.
       const pageResponse =
         await fetch(
           MONTHLY_FEES_URL,
