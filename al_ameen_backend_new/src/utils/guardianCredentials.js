@@ -1,9 +1,10 @@
 const { randomInt } = require('crypto');
 const bcrypt = require('bcryptjs');
 const {saveTemporaryPassword}=require('./guardianTemporaryCredentials');
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 function generateGuardianPassword() {
-  return Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join('');
+  // Keep temporary guardian passwords simple for WhatsApp/manual sharing.
+  // Six digits are generated without a leading zero.
+  return String(randomInt(100000, 1000000));
 }
 async function revokeGuardianAccess(client, userId) {
   await client.query('UPDATE guardian_login_sessions SET is_active=FALSE,logged_out_at=NOW() WHERE user_id=$1', [userId]);
