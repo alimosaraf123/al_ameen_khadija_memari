@@ -19,7 +19,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as WebBrowser from 'expo-web-browser';
 import * as Sharing from 'expo-sharing';
-import { GestureHandlerRootView, PinchGestureHandler, State } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, PanGestureHandler, PinchGestureHandler, State } from 'react-native-gesture-handler';
 import { api, API_BASE } from '../lib/api';
 import { clearSession, getToken } from '../lib/auth';
 import ScrollNavigationButtons from '../components/ScrollNavigationButtons';
@@ -106,6 +106,10 @@ export default function Guardian() {
   const [documentZoom, setDocumentZoom] = useState(1);
   const documentPinchScale = useRef(new Animated.Value(1)).current;
   const documentBaseZoom = useRef(1);
+  const documentPanX = useRef(new Animated.Value(0)).current;
+  const documentPanY = useRef(new Animated.Value(0)).current;
+  const documentBasePanX = useRef(0);
+  const documentBasePanY = useRef(0);
   const mainScrollRef = useRef<any>(null);
   const [visitorEntries, setVisitorEntries] = useState<any[]>([]);
   const [visitHistory, setVisitHistory] = useState<any[]>([]);
@@ -504,6 +508,8 @@ export default function Guardian() {
         documentBaseZoom.current = 1;
         setDocumentZoom(1);
         documentPinchScale.setValue(1);
+        documentBasePanX.current = 0; documentBasePanY.current = 0;
+        documentPanX.setValue(0); documentPanY.setValue(0);
       } catch (error: any) {
         Alert.alert('Document', error.message || 'Document could not be opened.');
       }
@@ -1263,9 +1269,14 @@ export default function Guardian() {
             <Pressable style={styles.documentViewerCard} onPress={() => {}}>
               <View style={styles.documentViewerHeader}>
                 <Text style={styles.documentViewerTitle}>{selectedDocument ? documentLabel(selectedDocument) : 'Document'}</Text>
-                <TouchableOpacity onPress={() => setSelectedDocument(null)}><Text style={styles.documentViewerClose}>×</Text></TouchableOpacity>
+                <View style={styles.documentViewerControls}>
+                  <TouchableOpacity onPress={() => setDocumentZoom(value => Math.max(1, Number((value - 0.5).toFixed(1))))}><Text style={styles.documentZoomButton}>−</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={() => { documentBaseZoom.current = 1; setDocumentZoom(1); documentBasePanX.current = 0; documentBasePanY.current = 0; documentPanX.setValue(0); documentPanY.setValue(0); }}><Text style={styles.documentResetButton}>Reset</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={() => setDocumentZoom(value => Math.min(4, Number((value + 0.5).toFixed(1))))}><Text style={styles.documentZoomButton}>+</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={() => setSelectedDocument(null)}><Text style={styles.documentViewerClose}>×</Text></TouchableOpacity>
+                </View>
               </View>
-              {selectedDocumentUri ? <PinchGestureHandler onGestureEvent={Animated.event([{ nativeEvent: { scale: documentPinchScale } }], { useNativeDriver: true })} onHandlerStateChange={(event: any) => { if (event.nativeEvent.oldState === State.ACTIVE) { const next = Math.min(4, Math.max(1, documentBaseZoom.current * Number(event.nativeEvent.scale || 1))); documentBaseZoom.current = next; setDocumentZoom(next); documentPinchScale.setValue(1); } }}><Animated.View style={styles.documentZoomArea}><Animated.Image source={{ uri: selectedDocumentUri }} style={[styles.documentViewerImage, { transform: [{ scale: Animated.multiply(documentPinchScale, documentZoom) }] }]} resizeMode="contain" /></Animated.View></PinchGestureHandler> : <Muted>Loading document...</Muted>}
+              {selectedDocumentUri ? <PinchGestureHandler onGestureEvent={Animated.event([{ nativeEvent: { scale: documentPinchScale } }], { useNativeDriver: true })} onHandlerStateChange={(event: any) => { if (event.nativeEvent.oldState === State.ACTIVE) { const next = Math.min(4, Math.max(1, documentBaseZoom.current * Number(event.nativeEvent.scale || 1))); documentBaseZoom.current = next; setDocumentZoom(next); documentPinchScale.setValue(1); } }}><PanGestureHandler onGestureEvent={Animated.event([{ nativeEvent: { translationX: documentPanX, translationY: documentPanY } }], { useNativeDriver: true })} onHandlerStateChange={(event: any) => { if (event.nativeEvent.state === State.BEGAN) { documentPanX.setOffset(documentBasePanX.current); documentPanY.setOffset(documentBasePanY.current); documentPanX.setValue(0); documentPanY.setValue(0); } if (event.nativeEvent.oldState === State.ACTIVE) { documentBasePanX.current += Number(event.nativeEvent.translationX || 0); documentBasePanY.current += Number(event.nativeEvent.translationY || 0); documentPanX.flattenOffset(); documentPanY.flattenOffset(); documentPanX.setValue(documentBasePanX.current); documentPanY.setValue(documentBasePanY.current); } }}><Animated.View style={styles.documentZoomArea}><Animated.Image source={{ uri: selectedDocumentUri }} style={[styles.documentViewerImage, { transform: [{ translateX: documentPanX }, { translateY: documentPanY }, { scale: Animated.multiply(documentPinchScale, documentZoom) }] }]} resizeMode="contain" /></Animated.View></PanGestureHandler></PinchGestureHandler> : <Muted>Loading document...</Muted>}
             </Pressable>
           </Pressable>
           </GestureHandlerRootView>
@@ -2063,6 +2074,9 @@ const styles = StyleSheet.create({
   documentViewerCard: { width: '100%', height: '88%', backgroundColor: '#fff', borderRadius: 14, overflow: 'hidden' },
   documentViewerHeader: { minHeight: 54, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#dbe2ea' },
   documentViewerTitle: { flex: 1, fontSize: 17, fontWeight: '800', color: '#173b67' },
+  documentViewerControls: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  documentZoomButton: { minWidth: 30, textAlign: 'center', fontSize: 22, lineHeight: 28, fontWeight: '900', color: '#1764a5', backgroundColor: '#e8f1fb', borderRadius: 6, paddingHorizontal: 5 },
+  documentResetButton: { fontSize: 11, fontWeight: '800', color: '#1764a5', paddingHorizontal: 5 },
   documentViewerClose: { fontSize: 32, lineHeight: 34, color: '#173b67', paddingHorizontal: 6 },
   documentViewerImage: { flex: 1, width: '100%', backgroundColor: '#f4f6f8' },
   documentZoomArea: { flex: 1, width: '100%', overflow: 'hidden', backgroundColor: '#f4f6f8' },
