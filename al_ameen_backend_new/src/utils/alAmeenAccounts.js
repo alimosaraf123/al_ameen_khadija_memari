@@ -411,9 +411,13 @@ async function getFeesReportData({ fromDate = '', toDate = '', session = '', bra
     { value: '2022', label: 'Session 2022' },
   ];
 
+  // The Accounts portal uses the academic session ending in the next
+  // calendar year (for example, Session 2027 is already billable in 2026).
+  // Include that active/future session so new bills are not silently omitted.
   const currYear = new Date().getFullYear();
-  const last2Sessions = [String(currYear), String(currYear - 1)];
-  const last3Sessions = [String(currYear), String(currYear - 1), String(currYear - 2)];
+  const academicSessionYear = currYear + 1;
+  const last2Sessions = [String(academicSessionYear), String(currYear)];
+  const last3Sessions = [String(academicSessionYear), String(currYear), String(currYear - 1)];
 
   let targetSessions = [];
   if (session === 'last_2_sessions') {
