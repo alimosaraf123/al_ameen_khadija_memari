@@ -103,6 +103,7 @@ app.use('/api/student-lifecycle',...moduleAccess(['student_lifecycle','students'
 app.use('/api/system-admin',require('./src/routes/systemAdmin'));
 app.use('/api/service-panels',...moduleAccess(['service_staff','dining_stock','office_panel','library_panel','gateman_panel']),require('./src/routes/servicePanels'));
 app.use('/api/marks',...moduleAccess('marks'),require('./src/routes/marks'));
+app.use('/api/board-results',...moduleAccess(['marks','published_results']),require('./src/routes/boardResults'));
 app.use('/api/terminal-exams',...moduleAccess(['terminal_exams','marks','published_results']),require('./src/routes/terminalExams'));
 app.use('/api/dues',...moduleAccess(['dues','students','deposit_fund']),require('./src/routes/dues'));
 app.use('/api/bank-matcher',...moduleAccess(['dues','deposit_fund','fees'],null,req=>req.method==='GET'&&req.path.startsWith('/download/')),require('./src/routes/bankStatementMatcher'));
