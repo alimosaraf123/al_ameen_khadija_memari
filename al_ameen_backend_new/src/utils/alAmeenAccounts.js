@@ -174,6 +174,11 @@ function parseFeesTable(html) {
     const branch = (cells[6] || '').trim();
     const className = (cells[7] || '').trim();
 
+    // The portal appends Day/Month Total rows to the same table. Those rows
+    // contain column sums (often with Date = 0) and are not student bills.
+    const validDate = /^(?:\d{4}[\/-]\d{1,2}[\/-]\d{1,2}|\d{1,2}[\/-]\d{1,2}[\/-]\d{4})$/;
+    if (!validDate.test(dateStr)) continue;
+
     // A valid bill must have a numeric bill number and valid regNo
     if (!billNo || billNo === '0' || !/^\d+$/.test(billNo)) continue;
     if (regNo === '0' && studentName === '0') continue;
