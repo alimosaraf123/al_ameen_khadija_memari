@@ -4,11 +4,17 @@ const asyncHandler = require('../utils/asyncHandler');
 const gsmAdb = require('../utils/gsmAdb');
 
 const router = express.Router();
+const gsmCallTimers = new Map();
+const emergencyCallSchemaReady = pool.query(`
+  ALTER TABLE hostel_call_logs
+    ADD COLUMN IF NOT EXISTS is_emergency_call BOOLEAN NOT NULL DEFAULT FALSE;
+`);
 
 /**
  * Check if student is active, scheduled for calling today/now, and has remaining talk time quota
  */
 async function checkStudentCallingSchedule(studentId, regNo) {
+  await emergencyCallSchemaReady;
   // 1. Get student details
   let stuRes;
   if (studentId) {
@@ -58,7 +64,7 @@ async function checkStudentCallingSchedule(studentId, regNo) {
 
   // 2. Emergency Override Check (from student_calling_access)
   const emergencyCheck = await pool.query(
-    `SELECT is_emergency_call, emergency_until 
+    `SELECT is_emergency_call, emergency_until, updated_at
      FROM student_calling_access 
      WHERE student_id = $1`,
     [student.id]
@@ -67,11 +73,31 @@ async function checkStudentCallingSchedule(studentId, regNo) {
   if (emergencyCheck.rowCount && emergencyCheck.rows[0].is_emergency_call) {
     const e = emergencyCheck.rows[0];
     if (!e.emergency_until || new Date(e.emergency_until) > new Date()) {
+      const emergencyUsed = await pool.query(
+        `SELECT COALESCE(SUM(
+           CASE WHEN call_status = 'initiated'
+                THEN COALESCE(max_allowed_seconds, 0)
+                ELSE COALESCE(call_duration_seconds, 0)
+           END
+         ), 0) AS used_seconds
+         FROM hostel_call_logs
+         WHERE student_id = $1 AND is_emergency_call = TRUE AND started_at >= $2`,
+        [student.id, e.updated_at]
+      );
+      const usedSeconds = Number(emergencyUsed.rows[0]?.used_seconds || 0);
+      const remainingSeconds = Math.max(0, 600 - usedSeconds);
+      if (remainingSeconds <= 0) {
+        return { allowed: false, reason: 'emergency_quota_exhausted',
+          message: 'Your emergency 10-minute talk time has ended.',
+          message_bn: 'আপনার জরুরি কলের ১০ মিনিটের কথা বলার সময় শেষ হয়েছে।', student,
+          used_seconds: usedSeconds, allowed_talk_time: 10 };
+      }
       return {
         allowed: true,
         is_emergency: true,
-        allowed_talk_time: 15,
-        remaining_seconds: 900,
+        allowed_talk_time: 10,
+        remaining_seconds: remainingSeconds,
+        used_seconds: usedSeconds,
         student
       };
     }
@@ -105,14 +131,17 @@ async function checkStudentCallingSchedule(studentId, regNo) {
   const allowedTalkTimeMinutes = schedule.allowed_talk_time || 8;
   const maxAllowedSeconds = allowedTalkTimeMinutes * 60;
 
-  // 4. Scheduled-Day Talk Time Quota Check (Resets per scheduled day so 2+ days in a week work independently)
+  // 4. Cumulative quota for this schedule day. Redialing or changing
+  // guardians must continue from the same remaining allowance.
   const quotaRes = await pool.query(
-    `SELECT COALESCE(SUM(call_duration_seconds), 0) AS used_seconds
+    `SELECT COALESCE(SUM(CASE WHEN call_status = 'initiated'
+                              THEN COALESCE(max_allowed_seconds, 0)
+                              ELSE COALESCE(call_duration_seconds, 0) END), 0) AS used_seconds
      FROM hostel_call_logs
      WHERE (student_id = $1 OR registration_no = $2)
-       AND started_at >= ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date::timestamp AT TIME ZONE 'Asia/Kolkata')
-       AND call_status = 'completed'
-       AND call_duration_seconds > 0`,
+       AND (started_at AT TIME ZONE 'Asia/Kolkata')::date =
+           (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date
+       AND call_status IN ('completed', 'initiated')`,
     [student.id, student.registration_no]
   );
 
@@ -418,9 +447,9 @@ const handleStep3 = asyncHandler(async (req, res) => {
     `INSERT INTO hostel_call_logs (
        student_id, student_name, registration_no, class_name,
        contact_person, phone_number, call_status,
-       call_duration_seconds, max_allowed_seconds,
+       call_duration_seconds, max_allowed_seconds, is_emergency_call,
        sim_slot, gateway_type, notes, started_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, 'initiated', 0, $7, $8, $9, $10, NOW())
+     ) VALUES ($1, $2, $3, $4, $5, $6, 'initiated', 0, $7, $8, $9, $10, $11, NOW())
      RETURNING *`,
     [
       sId,
@@ -430,6 +459,7 @@ const handleStep3 = asyncHandler(async (req, res) => {
       chosen.relation,
       chosen.mobile,
       timeLimitSeconds,
+      Boolean(check.is_emergency),
       sim_slot || 'SIM 1',
       gwType,
       `Max ${Math.ceil(timeLimitSeconds / 60)} mins limit enforced`
@@ -462,6 +492,19 @@ const handleStep3 = asyncHandler(async (req, res) => {
   let gsmResult = null;
   try {
     gsmResult = await gsmAdb.dialNumber(chosen.mobile);
+    if (gsmResult?.success && timeLimitSeconds > 0) {
+      gsmCallTimers.set(logRecord.id, setTimeout(async () => {
+        gsmCallTimers.delete(logRecord.id);
+        try { await gsmAdb.hangUpCall(); } catch (_) {}
+        await pool.query(
+          `UPDATE hostel_call_logs SET call_status = 'completed',
+             call_duration_seconds = COALESCE(max_allowed_seconds, call_duration_seconds),
+             ended_at = COALESCE(ended_at, NOW()),
+             notes = COALESCE(notes, '') || ' Auto-cut at talk-time limit.' WHERE id = $1`,
+          [logRecord.id]
+        ).catch(() => {});
+      }, timeLimitSeconds * 1000));
+    }
   } catch (err) {
     console.warn('[CallingBooth] GSM ADB Dial error:', err.message);
   }
@@ -506,10 +549,12 @@ const handleEndCall = asyncHandler(async (req, res) => {
   let updatedLog = null;
 
   if (call_id) {
+    const timer = gsmCallTimers.get(Number(call_id));
+    if (timer) { clearTimeout(timer); gsmCallTimers.delete(Number(call_id)); }
     const r = await pool.query(
       `UPDATE hostel_call_logs 
        SET call_status = $1,
-           call_duration_seconds = $2,
+           call_duration_seconds = LEAST($2, COALESCE(max_allowed_seconds, $2)),
            ended_at = NOW(),
            notes = COALESCE($3, notes)
        WHERE id = $4
@@ -519,6 +564,8 @@ const handleEndCall = asyncHandler(async (req, res) => {
     if (r.rowCount) updatedLog = r.rows[0];
   }
 
+  const effectiveDuration = updatedLog ? Number(updatedLog.call_duration_seconds || 0) : dur;
+
   if (call_sid) {
     await pool.query(
       `UPDATE call_logs
@@ -527,7 +574,7 @@ const handleEndCall = asyncHandler(async (req, res) => {
            notes = COALESCE($3, notes),
            updated_at = NOW()
        WHERE call_sid = $4`,
-      [callStatus, dur, end_reason || notes, call_sid]
+      [callStatus, effectiveDuration, end_reason || notes, call_sid]
     );
   }
 

@@ -188,9 +188,10 @@ function beginWaitingForAnswer(session) {
   console.log(`[Yealink SIP] Gateway connected (ringing/early media). Listening for parent pickup before starting talk timer...`);
   session.answerFallbackTimer = setTimeout(() => {
     if (!session.answeredAt && (session.state === 'BRIDGED' || session.gw200Received)) {
-      markParentAnswered(session, '45s_safety_fallback');
+      console.log(`[Yealink SIP] No parent voice detected within 75s for ${session.regNo || session.dialedNumber}. Ending unanswered call without charging talk time.`);
+      endCallSession(session, 'no_answer');
     }
-  }, 45000);
+  }, 75000);
 }
 
 function detectAnswerFromGatewayAudio(session, msg) {
@@ -1130,6 +1131,7 @@ function startSipBridge() {
               relation: 'Pending Selection',
               optionKey: null,
               options: options,
+              isEmergency: Boolean(check.is_emergency),
               timeLimitSeconds: timeLimitSeconds,
               dtmfPayloadType: yealinkDtmfPt,
               sdpBody: sdpBody,
@@ -1323,6 +1325,7 @@ function startSipBridge() {
         className: student ? student.class_name : null,
         relation: chosenRelation,
         optionKey: selectedOptionKey,
+        isEmergency: Boolean(check?.is_emergency),
         timeLimitSeconds: timeLimitSeconds,
         sdpBody: sdpBody,
         authRetried: false,
@@ -1544,7 +1547,8 @@ async function cleanupSession(session, reason) {
   const recordingUrl = await finalizeCallRecording(session);
 
   // Save to database
-  const durationSec = session.answeredAt ? Math.round((Date.now() - session.answeredAt.getTime()) / 1000) : 0;
+  const actualDurationSec = session.answeredAt ? Math.round((Date.now() - session.answeredAt.getTime()) / 1000) : 0;
+  const durationSec = Math.min(actualDurationSec, session.timeLimitSeconds || actualDurationSec);
   const status = durationSec > 0 ? 'completed' : (reason === 'cancel' ? 'cancelled' : 'missed');
 
   console.log(`[Yealink SIP] Call finished: ${session.dialedNumber} | Duration: ${durationSec}s | Status: ${status}`);
@@ -1554,9 +1558,9 @@ async function cleanupSession(session, reason) {
       `INSERT INTO hostel_call_logs (
          student_id, student_name, registration_no, class_name,
          contact_person, phone_number, call_status,
-         call_duration_seconds, max_allowed_seconds,
+         call_duration_seconds, max_allowed_seconds, is_emergency_call,
          sim_slot, gateway_type, recording_url, notes, started_at, ended_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())`,
       [
         session.studentId,
         session.studentName,
@@ -1567,6 +1571,7 @@ async function cleanupSession(session, reason) {
         status,
         durationSec,
         session.timeLimitSeconds || 480,
+        Boolean(session.isEmergency),
         'SIM 1 (Port 2)',
         'VG204O + CCL FCT',
         recordingUrl,
