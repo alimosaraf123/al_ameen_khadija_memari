@@ -1438,9 +1438,6 @@ export default function Dashboard() {
                 ['Projector Display Control', '/display-control'],
                 ['Notice Board', '/notices'],
                 ['Library Portal', '/library'],
-                ['Student Behaviour', '/behavior'],
-                ['Student Illness', '/illness'],
-                ['Room Problems', '/problems'],
               ].filter(([_, path]) => canAccess(path)).map(([label, path]) => (
                 <AdminLink
                   path={path}
@@ -1455,16 +1452,6 @@ export default function Dashboard() {
                   <Text style={s.modalItemText}>{label}</Text>
                 </AdminLink>
               ))}
-              <TouchableOpacity
-                style={[s.modalItem, { borderLeftWidth: 4, borderLeftColor: '#047857', backgroundColor: '#ecfdf5' }]}
-                onPress={() => {
-                  setAcademyMenu(false);
-                  setPrayerModal(true);
-                }}
-              >
-                <Text style={[s.arrow, { color: '#047857' }]}>🕌</Text>
-                <Text style={[s.modalItemText, { color: '#047857', fontWeight: '800' }]}>দৈনিক নামাজের সময়সূচি</Text>
-              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -1489,6 +1476,9 @@ export default function Dashboard() {
                 ['Evening Room Attendance', '/attendance'],
                 ['Dining Stock Inventory', '/dining-stock'],
                 ['Asset Register', '/asset-register'],
+                ['Student Behaviour', '/behavior'],
+                ['Student Illness', '/illness'],
+                ['Room Problems', '/problems'],
               ].filter(([_, path]) => canAccess(path)).map(([label, path]) => (
                 <AdminLink
                   path={path}

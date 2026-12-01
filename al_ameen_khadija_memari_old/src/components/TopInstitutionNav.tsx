@@ -425,9 +425,6 @@ export default function TopInstitutionNav() {
                 ['Notice Board', '/notices'],
                 ['Projector Display Control', '/display-control'],
                 ['Library Portal', '/library'],
-                ['Student Behaviour', '/behavior'],
-                ['Student Illness', '/illness'],
-                ['Room Problems', '/problems'],
               ].filter(([_, path]) => canAccess(path)).map(([label, path]) => (
                 <AdminLink
                   path={path}
@@ -466,6 +463,9 @@ export default function TopInstitutionNav() {
                 ['Evening Room Attendance', '/attendance'],
                 ['Dining Stock Inventory', '/dining-stock'],
                 ['Asset Register', '/asset-register'],
+                ['Student Behaviour', '/behavior'],
+                ['Student Illness', '/illness'],
+                ['Room Problems', '/problems'],
               ].filter(([_, path]) => canAccess(path)).map(([label, path]) => (
                 <AdminLink
                   path={path}
