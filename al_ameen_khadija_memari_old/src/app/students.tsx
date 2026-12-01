@@ -256,6 +256,7 @@ const EMPTY_VISITOR: any = {
   visitor_name: '',
   relation: '',
   mobile_number: '',
+  aadhaar_no: '',
   email: '',
   village: '',
   police_station: '',
@@ -959,7 +960,7 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
       Alert.alert('Required', 'Complete these mandatory fields:\n' + requiredFields.map(([label]) => '• ' + label).join('\n'));
       return;
     }
-    const invalidAadhaar = [['Student Aadhaar', form.aadhaar_no], ['Father Aadhaar', form.father_aadhaar_no], ['Mother Aadhaar', form.mother_aadhaar_no]].find(([, value]) => value && String(value).length !== 12);
+    const invalidAadhaar = [['Student Aadhaar', form.aadhaar_no], ['Father Aadhaar', form.father_aadhaar_no], ['Mother Aadhaar', form.mother_aadhaar_no], ['Visitor-1 Aadhaar', visitor1.aadhaar_no], ['Visitor-2 Aadhaar', visitor2.aadhaar_no]].find(([, value]) => value && String(value).length !== 12);
     if (invalidAadhaar) { Alert.alert('Invalid Aadhaar', invalidAadhaar[0] + ' number must be exactly 12 digits.'); return; }
     const invalidMobile = [['Student Mobile', form.mobile_number], ['WhatsApp', form.whatsapp_number], ['Father Mobile', form.father_mobile], ['Mother Mobile', form.mother_mobile], ['Guardian Mobile', form.guardian_mobile], ['Alternate Mobile', form.alternate_mobile], ['Visitor-1 Mobile', visitor1.mobile_number], ['Visitor-2 Mobile', visitor2.mobile_number]].find(([, value]) => value && String(value).length !== 10);
     if (invalidMobile) { Alert.alert('Invalid Mobile Number', invalidMobile[0] + ' must be exactly 10 digits.'); return; }
@@ -1205,12 +1206,19 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
           <DigitField label="Mobile Number" value={visitor.mobile_number} length={10} onChangeText={(v: string) => updateVisitor(no, 'mobile_number', v)} />
         </FormCol>
         <FormCol>
+          <DigitField label="Aadhaar Number" value={visitor.aadhaar_no} length={12} onChangeText={(v: string) => updateVisitor(no, 'aadhaar_no', v)} />
+        </FormCol>
+      </FormRow>
+
+      <FormRow>
+        <FormCol>
           <LabeledField
             label="Email ID"
             value={visitor.email}
             onChangeText={(v: string) => updateVisitor(no, 'email', v)}
           />
         </FormCol>
+        <FormCol />
       </FormRow>
 
       <FormRow>

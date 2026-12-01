@@ -30,6 +30,10 @@ pool.query(`
   CREATE UNIQUE INDEX IF NOT EXISTS students_registration_no_unique ON students (LOWER(TRIM(registration_no)));
 `).catch(err => console.error('Student columns migration error:', err.message));
 
+const visitorSchemaReady = pool.query(`
+  ALTER TABLE student_visitors ADD COLUMN IF NOT EXISTS aadhaar_no VARCHAR(12);
+`).catch(err => console.error('Student visitor columns migration error:', err.message));
+
 const exitSchemaReady = pool.query(`
   CREATE TABLE IF NOT EXISTS student_exit_records (
     id BIGSERIAL PRIMARY KEY,
@@ -84,7 +88,12 @@ function validateStudentInput(body) {
   for (const [field, label] of aadhaarFields) { const value = String(body[field] || '').trim(); if (value && !/^\d{12}$/.test(value)) { const error = new Error(label + ' number must be exactly 12 digits'); error.status = 400; throw error; } }
   const mobileFields = [['mobile_number', 'Student mobile'], ['whatsapp_number', 'WhatsApp'], ['father_mobile', 'Father mobile'], ['mother_mobile', 'Mother mobile'], ['guardian_mobile', 'Guardian mobile'], ['alternate_mobile', 'Alternate mobile']];
   for (const [field, label] of mobileFields) { const value = String(body[field] || '').trim(); if (value && !/^\d{10}$/.test(value)) { const error = new Error(label + ' number must be exactly 10 digits'); error.status = 400; throw error; } }
-  for (const visitor of [body.visitor1, body.visitor2]) { const value = String(visitor?.mobile_number || '').trim(); if (value && !/^\d{10}$/.test(value)) { const error = new Error('Visitor mobile number must be exactly 10 digits'); error.status = 400; throw error; } }
+  for (const visitor of [body.visitor1, body.visitor2]) {
+    const mobile = String(visitor?.mobile_number || '').trim();
+    if (mobile && !/^\d{10}$/.test(mobile)) { const error = new Error('Visitor mobile number must be exactly 10 digits'); error.status = 400; throw error; }
+    const aadhaar = String(visitor?.aadhaar_no || '').trim();
+    if (aadhaar && !/^\d{12}$/.test(aadhaar)) { const error = new Error('Visitor Aadhaar number must be exactly 12 digits'); error.status = 400; throw error; }
+  }
   if (body.session_from || body.session_to) { const from = Number(body.session_from), to = Number(body.session_to); if (!/^\d{4}$/.test(String(body.session_from)) || !/^\d{4}$/.test(String(body.session_to)) || ![from, from + 1].includes(to)) { const error = new Error('Admission session must use same-year or next-year format'); error.status = 400; throw error; } }
 }
 
@@ -104,6 +113,7 @@ async function saveVisitor(
   visitorNumber,
   visitor
 ) {
+  await visitorSchemaReady;
   if (visitor === undefined) {
     return;
   }
@@ -126,6 +136,7 @@ async function saveVisitor(
     visitor_name: visitorValue(visitor.visitor_name),
     relation: visitorValue(visitor.relation),
     mobile_number: visitorValue(visitor.mobile_number),
+    aadhaar_no: visitorValue(visitor.aadhaar_no),
     email: visitorValue(visitor.email),
 
     village: visitorValue(visitor.village),
@@ -144,6 +155,7 @@ async function saveVisitor(
     data.visitor_name,
     data.relation,
     data.mobile_number,
+    data.aadhaar_no,
     data.email,
     data.village,
     data.police_station,
@@ -176,6 +188,7 @@ async function saveVisitor(
       visitor_name,
       relation,
       mobile_number,
+      aadhaar_no,
       email,
       village,
       police_station,
@@ -187,8 +200,8 @@ async function saveVisitor(
       address_source
     )
     VALUES (
-      $1,$2,$3,$4,$5,$6,$7,
-      $8,$9,$10,$11,$12,$13,$14
+      $1,$2,$3,$4,$5,$6,$7,$8,
+      $9,$10,$11,$12,$13,$14,$15
     )
 
     ON CONFLICT (student_id, visitor_number)
@@ -197,6 +210,7 @@ async function saveVisitor(
       visitor_name=EXCLUDED.visitor_name,
       relation=EXCLUDED.relation,
       mobile_number=EXCLUDED.mobile_number,
+      aadhaar_no=EXCLUDED.aadhaar_no,
       email=EXCLUDED.email,
       village=EXCLUDED.village,
       police_station=EXCLUDED.police_station,
@@ -214,6 +228,7 @@ async function saveVisitor(
       data.visitor_name,
       data.relation,
       data.mobile_number,
+      data.aadhaar_no,
       data.email,
       data.village,
       data.police_station,
