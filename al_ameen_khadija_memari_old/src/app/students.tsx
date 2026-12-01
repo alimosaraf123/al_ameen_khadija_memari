@@ -205,7 +205,9 @@ const EMPTY_FORM: any = {
   is_orphan: false,
   previous_branch_name: '',
   banglarshiksha_id: '',
+  apaar_id: '',
   kanyashree_id: '',
+  pen_no: '',
   kanyashree_status: '',
   aikyashree_id: '',
 
@@ -1755,7 +1757,7 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
               />
             </FormCol>
             <FormCol>
-              <LabeledField label="Aikyashree ID" field="aikyashree_id" />
+              <LabeledField label="APAAR ID" field="apaar_id" />
             </FormCol>
           </FormRow>
 
@@ -1764,11 +1766,20 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
               <LabeledField label="Kanyashree ID" field="kanyashree_id" />
             </FormCol>
             <FormCol>
+              <LabeledField label="PEN No" field="pen_no" />
+            </FormCol>
+          </FormRow>
+
+          <FormRow>
+            <FormCol>
               <LabeledField
                 label="Kanyashree Status"
                 field="kanyashree_status"
                 placeholder="e.g. জমা হয়েছে / K1 Added (Date) / K2 Applied (Date)"
               />
+            </FormCol>
+            <FormCol>
+              <LabeledField label="Aikyashree ID" field="aikyashree_id" />
             </FormCol>
           </FormRow>
 

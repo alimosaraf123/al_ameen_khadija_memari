@@ -27,6 +27,8 @@ pool.query(`
   ALTER TABLE students ADD COLUMN IF NOT EXISTS hs_marks TEXT NULL;
   ALTER TABLE students ADD COLUMN IF NOT EXISTS hs_board TEXT NULL;
   ALTER TABLE students ADD COLUMN IF NOT EXISTS hs_year TEXT NULL;
+  ALTER TABLE students ADD COLUMN IF NOT EXISTS apaar_id TEXT NULL;
+  ALTER TABLE students ADD COLUMN IF NOT EXISTS pen_no TEXT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS students_registration_no_unique ON students (LOWER(TRIM(registration_no)));
 `).catch(err => console.error('Student columns migration error:', err.message));
 
