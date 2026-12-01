@@ -500,4 +500,72 @@ router.get('/published/:id',auth,allow('super_admin','admin','teacher','guardian
 router.get('/published/:id/excel',auth,allow('super_admin','admin','teacher','guardian'),asyncHandler(async(req,res)=>{const exam=(await pool.query(`SELECT * FROM terminal_exams WHERE id=$1 AND status='published'`,[req.params.id])).rows[0];if(!exam)return res.status(404).json({success:false,message:'Published result not found'});if(req.user.role==='guardian'&&!(await pool.query(`SELECT 1 FROM guardian_profiles gp JOIN student_guardians gs ON gs.guardian_id=gp.id JOIN students st ON st.id=gs.student_id WHERE gp.user_id=$1 AND regexp_replace(lower(trim(st.class_name)), '^class\s*[-:]?\s*', '')=regexp_replace(lower(trim($2)), '^class\s*[-:]?\s*', '')`,[req.user.userId,exam.class_name])).rowCount)return res.status(403).json({success:false,message:'Result not available'});const subjects=(await pool.query(`SELECT tes.id,s.subject_name,tes.full_marks FROM terminal_exam_subjects tes JOIN subjects s ON s.id=tes.subject_id WHERE tes.terminal_exam_id=$1 ORDER BY s.subject_name`,[exam.id])).rows;const students=(await pool.query(`SELECT st.id,st.registration_no,st.student_name FROM students st WHERE st.class_name=$1 AND st.is_active=TRUE ORDER BY st.registration_no`,[exam.class_name])).rows;const marks=(await pool.query(`SELECT tm.student_id,tm.exam_subject_id,tm.obtained_marks FROM terminal_marks tm JOIN terminal_exam_subjects tes ON tes.id=tm.exam_subject_id WHERE tes.terminal_exam_id=$1`,[exam.id])).rows,map=new Map(marks.map(x=>[String(x.student_id)+'-'+String(x.exam_subject_id),x.obtained_marks]));const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Complete Result',{pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});ws.addRow(['Sl','Reg.','Name',...subjects.map(x=>x.subject_name+' (F.M.-'+Number(x.full_marks)+')')]);students.forEach((st,i)=>ws.addRow([i+1,st.registration_no,st.student_name,...subjects.map(x=>{const v=map.get(String(st.id)+'-'+String(x.id));return v===null||v===undefined?'Absent':Number(v)})]));ws.getRow(1).font={bold:true};ws.columns.forEach((c,i)=>c.width=i===2?28:14);ws.eachRow(row=>row.eachCell(c=>c.border={top:{style:'thin'},left:{style:'thin'},bottom:{style:'thin'},right:{style:'thin'}}));const out=await wb.xlsx.writeBuffer();res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.setHeader('Content-Disposition',`attachment; filename="terminal-result-${exam.id}.xlsx"`);res.send(Buffer.from(out));}));
 router.patch('/:id/unpublish',auth,allow('super_admin','admin'),asyncHandler(async(req,res)=>{const exam=(await pool.query(`UPDATE terminal_exams SET status='ready',published_at=NULL WHERE id=$1 RETURNING *`,[req.params.id])).rows[0];if(!exam)return res.status(404).json({success:false,message:'Exam not found'});await pool.query(`UPDATE notices SET is_active=FALSE WHERE attachment_url=$1`,[`terminal://exam/${exam.id}`]);res.json({success:true,exam});}));
 router.patch('/:id/publish',auth,allow('super_admin','admin'),asyncHandler(async(req,res)=>{const pending=await pool.query(`SELECT 1 FROM terminal_exam_subjects WHERE terminal_exam_id=$1 AND status<>'submitted'`,[req.params.id]);if(pending.rowCount)return res.status(409).json({success:false,message:'All subjects must be submitted before publishing'});const r=await pool.query(`UPDATE terminal_exams SET status='published',published_at=NOW() WHERE id=$1 RETURNING *`,[req.params.id]);const exam=r.rows[0];if(!exam)return res.status(404).json({success:false,message:'Exam not found'});const marker=`terminal://exam/${exam.id}`;let notice=(await pool.query('SELECT id FROM notices WHERE attachment_url=$1',[marker])).rows[0];if(!notice)notice=(await pool.query(`INSERT INTO notices(title,notice_text,notice_type,attachment_url,published_by) VALUES($1,$2,'result',$3,$4) RETURNING id`,[`${exam.exam_name} result published`,`Class ${exam.class_name} complete result is available.`,marker,req.user.userId])).rows[0];await pool.query('DELETE FROM notice_targets WHERE notice_id=$1',[notice.id]);await pool.query(`INSERT INTO notice_targets(notice_id,target_type,target_value) VALUES($1,'class',$2)`,[notice.id,exam.class_name]);sendPushForNotice(notice.id).catch(error=>console.error('Result push notification failed:',error.message));res.json({success:true,exam,notification_sent:true});}));
+router.get('/:id/admit-eligibility',auth,allow('super_admin','admin'),asyncHandler(async(req,res)=>{
+  const exam=(await pool.query(`SELECT id,exam_name,class_name,session_name,status FROM terminal_exams WHERE id=$1`,[req.params.id])).rows[0];
+  if(!exam)return res.status(404).json({success:false,message:'Exam not found'});
+
+  const subjects=(await pool.query(
+    `SELECT tes.id,s.subject_name,tes.full_marks,tes.exam_date
+     FROM terminal_exam_subjects tes
+     JOIN subjects s ON s.id=tes.subject_id
+     WHERE tes.terminal_exam_id=$1
+     ORDER BY tes.exam_date NULLS LAST, s.subject_name`,
+    [exam.id]
+  )).rows;
+
+  // Cutoff = start of the current month in IST (so all bills due up to the previous month must be cleared)
+  const istNow=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  let curYear=istNow.getFullYear();
+  let curMonth=istNow.getMonth()+1; // 1-12
+  const requestedCutoff=String(req.query.cutoff_month||'').trim();
+  let cutoffBeforeDate;
+  let cutoffMonthDate;
+  if(/^\d{4}-\d{2}$/.test(requestedCutoff)){
+    const [y,m]=requestedCutoff.split('-').map(Number);
+    cutoffMonthDate=new Date(Date.UTC(y,m-1,1));
+    cutoffBeforeDate=new Date(Date.UTC(y,m,1));
+  }else{
+    cutoffBeforeDate=new Date(Date.UTC(curYear,curMonth-1,1));
+    cutoffMonthDate=new Date(Date.UTC(curYear,curMonth-2,1));
+  }
+  const cutoffBeforeIso=cutoffBeforeDate.toISOString().slice(0,10);
+  const currentMonthLabel=new Date(Date.UTC(curYear,curMonth-1,1)).toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
+  const cutoffMonthLabel=cutoffMonthDate.toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
+
+  const students=(await pool.query(
+    `SELECT st.id,st.registration_no,st.roll_no,st.student_name,st.class_name,st.father_name,st.guardian_name,st.photo_url,
+            COALESCE(SUM(d.amount),0)::numeric(12,2) AS due_amount,
+            COUNT(d.id)::int AS due_count,
+            COALESCE(ARRAY_AGG(d.due_title ORDER BY d.due_date NULLS LAST, d.id) FILTER (WHERE d.id IS NOT NULL), '{}') AS due_titles
+     FROM students st
+     LEFT JOIN student_dues d ON d.student_id=st.id
+       AND d.status='due'
+       AND d.amount>0
+       AND d.due_title ~* '(monthly|tuition|school fee|hostel|bill|fees?)'
+       AND d.due_title !~* '(s[.]?d[.]?f|student development fund|bus fare|admission fee|registration fee)'
+       AND COALESCE(d.due_date, d.created_at::date) < $2::date
+     WHERE regexp_replace(lower(trim(st.class_name)), '^class\\s*[-:]?\\s*', '') = regexp_replace(lower(trim($1)), '^class\\s*[-:]?\\s*', '')
+       AND st.is_active=TRUE
+     GROUP BY st.id
+     ORDER BY NULLIF(regexp_replace(st.roll_no, '\\D', '', 'g'), '')::int NULLS LAST, st.registration_no, st.student_name`,
+    [exam.class_name, cutoffBeforeIso]
+  )).rows.map(r=>({
+    ...r,
+    due_amount:Number(r.due_amount||0),
+    admit_eligible:Number(r.due_amount||0)<=0
+  }));
+
+  res.json({
+    success:true,
+    exam,
+    subjects,
+    cutoff:{
+      current_month_label:currentMonthLabel,
+      cutoff_month_label:cutoffMonthLabel,
+      cutoff_before_date:cutoffBeforeIso
+    },
+    students
+  });
+}));
+
 module.exports=router;
