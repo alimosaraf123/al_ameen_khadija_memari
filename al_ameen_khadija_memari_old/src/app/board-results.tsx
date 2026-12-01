@@ -13,15 +13,18 @@ import {
 import { router } from 'expo-router';
 import AcademyHeader from '../components/AcademyHeader';
 import TopInstitutionNav from '../components/TopInstitutionNav';
-import { API_BASE, getToken } from '../lib/api';
+import { API_BASE } from '../lib/api';
+import { getToken } from '../lib/auth';
 
 export default function BoardResultsProcessing() {
-  const [portalUrl, setPortalUrl] = useState('https://wbresults.nic.in/highersecondary27/wbhsresult27.htm');
+  const [portalUrl, setPortalUrl] = useState('https://result.wb.gov.in/result-sem3.php');
   const [httpMethod, setHttpMethod] = useState<'POST' | 'GET'>('POST');
   const [examTitle, setExamTitle] = useState('WBCHSE HS Examination 2027');
   const [excelFile, setExcelFile] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [progressMsg, setProgressMsg] = useState('');
+  const [processingError, setProcessingError] = useState('');
+  const [processingSummary, setProcessingSummary] = useState('');
   const [resultsData, setResultsData] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<'input' | 'tabulation' | 'scorecards'>('input');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -34,32 +37,42 @@ export default function BoardResultsProcessing() {
   };
 
   const startProcessing = async () => {
+    if (loading) return;
+    setProcessingError('');
+    setProcessingSummary('');
     if (!portalUrl.trim()) {
-      Alert.alert('Required', 'Please enter Result Portal URL');
+      setProcessingError('Please enter Result Portal URL');
       return;
     }
-    if (!excelFile) {
-      Alert.alert('Required', 'Please upload student Excel file with Roll/Registration No.');
+    const selectedFile = Platform.OS === 'web' ? fileInputRef.current?.files?.[0] || excelFile : excelFile;
+    if (!selectedFile) {
+      setProcessingError('Please upload student Excel file with Roll/Registration No.');
       return;
     }
 
     setLoading(true);
     setProgressMsg('Uploading Excel and connecting to Result Portal...');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 300000);
     try {
       const fd = new FormData();
       fd.append('portal_url', portalUrl.trim());
       fd.append('http_method', httpMethod);
-      fd.append('excel_file', excelFile);
+      fd.append('excel_file', selectedFile);
 
       const token = await getToken();
+      if (!token) throw new Error('Your login session is missing. Please log in again.');
       const res = await fetch(`${API_BASE}/api/board-results/process`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`
         },
-        body: fd
+        body: fd,
+        signal: controller.signal
       });
 
+      if (res.status === 401) throw new Error('Your login session has expired. Please log in again.');
+      if (res.status === 403) throw new Error('Your account does not have permission to fetch board results.');
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Processing failed');
@@ -67,10 +80,15 @@ export default function BoardResultsProcessing() {
 
       setResultsData(data.results || []);
       setActiveTab('tabulation');
-      Alert.alert('Success', `Processed ${data.processed || 0} students successfully!`);
+      const results = data.results || [];
+      const fetched = results.filter((item: any) => item.result?.success).length;
+      setProcessingSummary(`Processed ${results.length} students: ${fetched} fetched, ${results.length - fetched} failed.`);
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Failed to process results');
+      setProcessingError(err.name === 'AbortError'
+        ? 'The request timed out. Please try a smaller student list.'
+        : err.message || 'Failed to process results');
     } finally {
+      clearTimeout(timeout);
       setLoading(false);
       setProgressMsg('');
     }
@@ -217,6 +235,29 @@ export default function BoardResultsProcessing() {
     printWindow.document.close();
   };
 
+  const printOfficialResults = () => {
+    const pages = resultsData
+      .map((item) => item.result?.rawHtml)
+      .filter((html: any) => typeof html === 'string' && html.includes('<body'));
+    if (!pages.length) {
+      Alert.alert('No result pages', 'Official result page HTML পাওয়া যায়নি।');
+      return;
+    }
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      Alert.alert('Popup Blocked', 'Please allow popups to print official result pages.');
+      return;
+    }
+    const bodies = pages.map((html: string) => {
+      const styles = html.match(/<style[\s\S]*?<\/style>/gi)?.join('') || '';
+      const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] || html;
+      return `<section class="official-result">${styles}${body}</section>`;
+    }).join('');
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html><head><title>${examTitle} - Official Results</title><style>@media print{.official-result{page-break-after:always}.official-result:last-child{page-break-after:auto}}body{margin:0}</style></head><body>${bodies}<script>window.onload=function(){window.print();};<\/script></body></html>`);
+    printWindow.document.close();
+  };
+
   return (
     <View style={s.page}>
       <AcademyHeader compact />
@@ -253,6 +294,9 @@ export default function BoardResultsProcessing() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {!!processingSummary && <Text accessibilityRole="status" style={{ color: '#1e3a8a', padding: 14, marginBottom: 12 }}>{processingSummary}</Text>}
+        {loading && <Text style={{ color: '#1e3a8a', padding: 14 }}>{progressMsg} Please keep this page open.</Text>}
 
         {activeTab === 'input' && (
           <View style={s.card}>
@@ -301,6 +345,7 @@ export default function BoardResultsProcessing() {
               <Text style={s.label}>Upload Student Roll & Reg Excel File:</Text>
               {Platform.OS === 'web' && (
                 <input
+                  ref={fileInputRef}
                   type="file"
                   accept=".xlsx, .xls, .csv"
                   onChange={handleFileChange}
@@ -313,7 +358,19 @@ export default function BoardResultsProcessing() {
               <Text style={s.hint}>Excel should contain columns: "Roll No", "Registration No", "Candidate Name", "AAM Reg"</Text>
             </View>
 
-            <TouchableOpacity
+            {Platform.OS === 'web' ? (
+              <button
+                type="button"
+                onClick={startProcessing}
+                disabled={loading}
+                aria-busy={loading}
+                style={{ width: '100%', minHeight: 48, padding: 14, border: 0, borderRadius: 8,
+                  backgroundColor: '#1e3a8a', color: '#fff', fontSize: 15, fontWeight: 700,
+                  cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.7 : 1 }}
+              >
+                {loading ? 'Fetching results… Please wait' : 'Fetch Results & Generate Tabulation'}
+              </button>
+            ) : <TouchableOpacity
               style={[s.startBtn, (loading || !excelFile) && { opacity: 0.6 }]}
               onPress={startProcessing}
               disabled={loading || !excelFile}
@@ -326,7 +383,8 @@ export default function BoardResultsProcessing() {
               ) : (
                 <Text style={s.startBtnText}>Fetch Results & Generate Tabulation</Text>
               )}
-            </TouchableOpacity>
+            </TouchableOpacity>}
+            {!!processingError && <Text accessibilityRole="alert" style={{ color: '#b91c1c', backgroundColor: '#fef2f2', padding: 14, marginTop: 12 }}>{processingError}</Text>}
           </View>
         )}
 
@@ -340,6 +398,9 @@ export default function BoardResultsProcessing() {
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <TouchableOpacity style={s.actionBtnGreen} onPress={downloadTabulationExcel}>
                   <Text style={s.actionBtnText}>📥 Download Tabulation Excel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={s.actionBtnBlue} onPress={printOfficialResults}>
+                  <Text style={s.actionBtnText}>Print Official Result Pages</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={s.actionBtnBlue} onPress={printScorecards}>
                   <Text style={s.actionBtnText}>🖨️ Print Individual Scorecards</Text>

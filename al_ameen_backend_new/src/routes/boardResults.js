@@ -5,6 +5,8 @@ const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } });
 const pool = require('../db');
 const { requireAuth, requireSuperAdmin } = require('../middleware/auth');
 const axios = require('axios');
+const https = require('https');
+const crypto = require('crypto');
 const cheerio = require('cheerio');
 const XLSX = require('xlsx');
 
@@ -16,19 +18,43 @@ function parseStudentInput(fileBuffer, bodyList) {
     const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
     const firstSheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[firstSheetName];
-    const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+    const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+    const headerIndex = matrix.findIndex((row) => {
+      const text = row.map((cell) => String(cell || '').toLowerCase()).join(' ');
+      return /roll|board\s*reg|registration/.test(text) && /reg|roll/.test(text);
+    });
+    const rawRows = headerIndex >= 0
+      ? matrix.slice(headerIndex + 1).map((row) => {
+          const obj = {};
+          matrix[headerIndex].forEach((header, index) => {
+            const key = String(header || '').replace(/\s+/g, ' ').trim();
+            if (key) obj[key] = row[index] ?? '';
+          });
+          return obj;
+        })
+      : XLSX.utils.sheet_to_json(worksheet, { defval: '' });
     return rawRows.map((row, idx) => {
       // Find roll, reg, name, aam_reg from various possible column titles
-      const roll = String(row['Roll No'] || row['Roll'] || row['RollNo'] || row['ROLL'] || row['ROLL NO'] || row['Roll_No'] || '').trim();
-      const reg = String(row['Registration No'] || row['Registration'] || row['Reg No'] || row['RegNo'] || row['REGISTRATION NO'] || row['REG NO'] || row['Reg_No'] || '').trim();
-      const name = String(row['Student Name'] || row['Name'] || row['Candidate Name'] || row['NAME'] || '').trim();
+      let roll = String(row['Roll No'] || row['Roll'] || row['RollNo'] || row['ROLL'] || row['ROLL NO'] || row['Roll_No'] || '').trim();
+      let rollPrefix = String(row['Roll Prefix'] || row['Roll Pre'] || row['Prefix'] || row['ROLL PREFIX'] || '').trim();
+      let rollNumber = String(row['No'] || row['No.'] || row['Roll Number'] || row['Roll No.'] || row['Roll_No_2'] || '').trim();
+      if (!rollPrefix && /^\d{6}$/.test(roll) && /^\d{4}$/.test(rollNumber)) rollPrefix = roll;
+      if (rollPrefix && rollNumber) roll = `${rollPrefix}${rollNumber}`;
+      if (!rollPrefix && /^\d{10}$/.test(roll)) {
+        rollPrefix = roll.slice(0, 6);
+        rollNumber = roll.slice(6);
+      }
+      const reg = String(row['Registration No'] || row['Registration No.'] || row['Board Reg No'] || row['Board Reg No.'] || row['Board Reg. No'] || row['Board Reg. No.'] || row['Registration'] || row['Reg No'] || row['RegNo'] || row['REGISTRATION NO'] || row['REG NO'] || row['Reg_No'] || '').trim();
+      const name = String(row['Student Name'] || row['Name of Students'] || row['Name of Student'] || row['Name'] || row['Candidate Name'] || row['NAME'] || '').trim();
       const aamReg = String(row['AAM Reg'] || row['Mission Reg'] || row['Reg'] || row['AAM_REG'] || row['Sl. No'] || (idx + 1)).trim();
-      return { roll, reg, name, aamReg, originalRow: row };
+      return { roll, rollPrefix, rollNumber, reg, name, aamReg, originalRow: row };
     }).filter(s => s.roll || s.reg);
   }
   if (Array.isArray(bodyList)) {
     return bodyList.map((s, idx) => ({
       roll: String(s.roll || '').trim(),
+      rollPrefix: String(s.rollPrefix || '').trim(),
+      rollNumber: String(s.rollNumber || '').trim(),
       reg: String(s.reg || '').trim(),
       name: String(s.name || '').trim(),
       aamReg: String(s.aamReg || (idx + 1)).trim()
@@ -42,8 +68,16 @@ function parseStudentInput(fileBuffer, bodyList) {
  */
 async function fetchSingleResult(portalUrl, student, method = 'POST', extraParams = {}) {
   try {
-    const targetUrl = portalUrl.trim();
+    let targetUrl = portalUrl.trim();
+    if (/^https?:\/\/result\.wb\.gov\.in\/?$/i.test(targetUrl)) {
+      targetUrl = 'https://result.wb.gov.in/result-sem3.php';
+    }
     let res;
+    const requestOptions = {
+      httpsAgent: /result\.wb\.gov\.in/i.test(targetUrl)
+        ? new https.Agent({ secureOptions: crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT })
+        : undefined,
+    };
     if (method.toUpperCase() === 'POST') {
       const payload = new URLSearchParams();
       // standard parameters used across WB board result sites
@@ -51,10 +85,19 @@ async function fetchSingleResult(portalUrl, student, method = 'POST', extraParam
       payload.append('regno', student.reg);
       payload.append('reg', student.reg);
       payload.append('rollno', student.roll);
+      if (/result\.wb\.gov\.in/i.test(targetUrl)) {
+        const combinedRoll = student.roll || '';
+        const rollPrefix = student.rollPrefix || (/^\d{10}$/.test(combinedRoll) ? combinedRoll.slice(0, 6) : combinedRoll);
+        const rollNumber = student.rollNumber || (/^\d{10}$/.test(combinedRoll) ? combinedRoll.slice(6) : '');
+        payload.append('rollpre', rollPrefix);
+        payload.append('rollno', rollNumber);
+        payload.append('regnno', student.reg);
+      }
       if (extraParams) {
         Object.entries(extraParams).forEach(([k, v]) => payload.append(k, String(v)));
       }
       res = await axios.post(targetUrl, payload.toString(), {
+        ...requestOptions,
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
@@ -69,6 +112,7 @@ async function fetchSingleResult(portalUrl, student, method = 'POST', extraParam
         Object.entries(extraParams).forEach(([k, v]) => urlObj.searchParams.set(k, String(v)));
       }
       res = await axios.get(urlObj.toString(), {
+        ...requestOptions,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
         timeout: 15000
       });
