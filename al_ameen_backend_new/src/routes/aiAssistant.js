@@ -178,15 +178,22 @@ async function executeTool(name, args = {}) {
       const q = String(args.query || '').trim();
       const likeQ = `%${q}%`;
       const stuRes = await pool.query(
-        `SELECT id, registration_no, student_name, class_name, roll_no, mobile_number, guardian_mobile, is_active,
+        `SELECT id, registration_no, student_name, class_name, roll_no, mobile_number, guardian_mobile,
+                father_name, mother_name, guardian_name, is_active,
                 COALESCE(NULLIF(present_district, ''), NULLIF(permanent_district, ''), district) AS district,
                 COALESCE(NULLIF(present_police_station, ''), NULLIF(permanent_police_station, ''), police_station) AS police_station,
                 COALESCE(NULLIF(present_village, ''), NULLIF(permanent_village, ''), village) AS village
          FROM students
          WHERE registration_no ILIKE $1
             OR student_name ILIKE $2
+            OR father_name ILIKE $2
+            OR mother_name ILIKE $2
+            OR guardian_name ILIKE $2
             OR mobile_number ILIKE $2
+            OR whatsapp_number ILIKE $2
             OR guardian_mobile ILIKE $2
+            OR father_mobile ILIKE $2
+            OR mother_mobile ILIKE $2
             OR address ILIKE $2
             OR village ILIKE $2
             OR post_office ILIKE $2
