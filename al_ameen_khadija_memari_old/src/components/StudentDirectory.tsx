@@ -329,12 +329,14 @@ export default function StudentDirectory({
   initialStatus = 'all',
   initialSearch = '',
   initialYear = 'all',
+  initialClass = 'all',
 }: {
   students: any[]; loading: boolean; error: string; onEdit: (student: any) => void; onRefresh: () => void; onDeactivate: (student: any) => void;
   canDeactivate?: boolean;
   initialStatus?: string;
   initialSearch?: string;
   initialYear?: string;
+  initialClass?: string;
 }) {
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   useEffect(() => {
@@ -350,7 +352,7 @@ export default function StudentDirectory({
     });
   }, [allowDeactivate]);
   const [year, setYear] = useState(initialYear || 'all');
-  const [className, setClassName] = useState('all');
+  const [className, setClassName] = useState(initialClass || 'all');
   const [gender, setGender] = useState('all');
   const [status, setStatus] = useState(initialStatus || 'all');
   const [search, setSearch] = useState(initialSearch || '');
@@ -364,6 +366,9 @@ export default function StudentDirectory({
   useEffect(() => {
     if (initialYear) setYear(initialYear);
   }, [initialYear]);
+  useEffect(() => {
+    if (initialClass) setClassName(initialClass);
+  }, [initialClass]);
 
   const [size, setSize] = useState('10');
   const [page, setPage] = useState(1);

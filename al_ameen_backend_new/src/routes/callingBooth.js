@@ -118,11 +118,28 @@ async function checkStudentCallingSchedule(studentId, regNo) {
   );
 
   if (!schedRes.rowCount) {
+    const classSchedRes = await pool.query(
+      `SELECT days, start_time, end_time
+       FROM calling_schedules
+       WHERE class_name = $1
+         AND (gender IS NULL OR gender = '' OR gender = $2)
+         AND is_active = TRUE
+       ORDER BY id DESC
+       LIMIT 1`,
+      [student.class_name, student.gender || 'Female']
+    );
+    const allowedDays = Array.isArray(classSchedRes.rows[0]?.days) ? classSchedRes.rows[0].days : [];
+    const dayText = allowedDays.length ? allowedDays.join(', ') : '';
     return {
       allowed: false,
       reason: 'not_scheduled',
-      message: 'Calling is not scheduled for your class at this time.',
-      message_bn: 'আজ বা এই সময়ে আপনার ক্লাসের কলের সময় নয়।',
+      allowed_days: allowedDays,
+      message: dayText
+        ? `Your call is allowed on ${dayText}.`
+        : 'Calling is not scheduled for your class at this time.',
+      message_bn: dayText
+        ? `আপনার কল শুধুমাত্র ${dayText} দিনে অনুমোদিত।`
+        : 'আজ বা এই সময়ে আপনার ক্লাসের কলের সময় নয়।',
       student
     };
   }

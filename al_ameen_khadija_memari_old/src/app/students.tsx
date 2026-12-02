@@ -277,7 +277,7 @@ const asDate = (value: any) =>
   value ? String(value).slice(0, 10) : '';
 
 export default function Students({ initialScreen }: { initialScreen?: 'details' | 'entry' } = {}) {
-  const params = useLocalSearchParams<{ screen?: string; mode?: string; status?: string; search?: string; year?: string }>();
+  const params = useLocalSearchParams<{ screen?: string; mode?: string; status?: string; search?: string; year?: string; className?: string }>();
 
   const getInitialScreen = (): 'details' | 'entry' => {
     if (initialScreen) return initialScreen;
@@ -1355,6 +1355,7 @@ export default function Students({ initialScreen }: { initialScreen?: 'details' 
           initialStatus={params?.status || 'all'}
           initialSearch={params?.search || ''}
           initialYear={params?.year || 'all'}
+          initialClass={params?.className || 'all'}
         />
       </ScrollView>
       <ScrollNavigationButtons scrollRef={detailsScrollRef} />

@@ -17,7 +17,9 @@ let lastYealinkRinfo = { address: YEALINK_IP, port: 5060 };
 
 // Load IVR Audio Prompt (Bengali & English)
 const IVR_AUDIO_PATH = path.join(__dirname, 'prompt_ivr.alaw');
+const IVR_PROMPTS_DIR = path.join(__dirname, 'ivr_prompts');
 let ivrAudioBuffer = null;
+const promptClipCache = new Map();
 try {
   if (fs.existsSync(IVR_AUDIO_PATH)) {
     ivrAudioBuffer = fs.readFileSync(IVR_AUDIO_PATH);
@@ -25,6 +27,161 @@ try {
   }
 } catch (e) {
   console.warn('[Yealink SIP Bridge] Could not load IVR audio prompt:', e.message);
+}
+
+function loadPromptClip(clipName) {
+  if (promptClipCache.has(clipName)) return promptClipCache.get(clipName);
+  try {
+    const filePath = path.join(IVR_PROMPTS_DIR, `${clipName}.alaw`);
+    if (fs.existsSync(filePath)) {
+      const buf = fs.readFileSync(filePath);
+      promptClipCache.set(clipName, buf);
+      return buf;
+    }
+  } catch (e) {
+    console.warn(`[Yealink SIP Bridge] Failed loading clip ${clipName}:`, e.message);
+  }
+  return null;
+}
+
+function buildRejectionAudio(check) {
+  if (!check) return loadPromptClip('not_scheduled');
+  if (check.reason === 'quota_exhausted' || check.reason === 'emergency_quota_exhausted') {
+    return loadPromptClip('talk_time_exceeded');
+  }
+  if (check.reason === 'student_on_gate_pass') {
+    return loadPromptClip('gate_pass') || loadPromptClip('not_scheduled');
+  }
+  if (check.reason === 'not_scheduled') {
+    const days = Array.isArray(check.allowed_days) ? check.allowed_days : [];
+    const prefix = loadPromptClip('allowed_prefix');
+    const dayBufs = days.map((d) => loadPromptClip(String(d).trim())).filter(Boolean);
+    if (prefix && dayBufs.length > 0) {
+      return Buffer.concat([prefix, ...dayBufs]);
+    }
+    return loadPromptClip('not_scheduled');
+  }
+  return loadPromptClip('not_scheduled');
+}
+
+function playRejectionAudioAndHangup(serverSocket, rinfo, headers, sdpBody, localIp, sipPort, check) {
+  const audioBuf = buildRejectionAudio(check);
+  if (!audioBuf || audioBuf.length === 0) {
+    const tag = Math.floor(Math.random() * 1000000);
+    const forbidden =
+      `SIP/2.0 403 Forbidden\r\n` +
+      `Via: ${headers['via']}\r\n` +
+      `From: ${headers['from']}\r\n` +
+      `To: ${headers['to']};tag=${tag}\r\n` +
+      `Call-ID: ${headers['call-id']}\r\n` +
+      `CSeq: ${headers['cseq']}\r\n` +
+      `Reason: SIP;cause=403;text="${encodeURIComponent(check.message_bn || check.message)}"\r\n` +
+      `Content-Length: 0\r\n\r\n`;
+    serverSocket.send(Buffer.from(forbidden), rinfo.port, rinfo.address);
+    return;
+  }
+
+  const ylMedia = extractAudioPortAndIp(sdpBody, rinfo.address);
+  const toTag = Math.floor(Math.random() * 1000000);
+  const rtpSock = dgram.createSocket('udp4');
+  let finished = false;
+  let interval = null;
+
+  const cleanup = () => {
+    if (finished) return;
+    finished = true;
+    if (interval) {
+      clearInterval(interval);
+      interval = null;
+    }
+    try { rtpSock.close(); } catch {}
+    activeSessions.delete(headers['call-id']);
+  };
+
+  // Register minimal session so BYE from Yealink cleans up cleanly
+  activeSessions.set(headers['call-id'], {
+    state: 'REJECT_IVR',
+    yealinkCallId: headers['call-id'],
+    cleanupRejection: cleanup,
+    ylRtpSocket: rtpSock,
+  });
+
+  rtpSock.bind(0, () => {
+    const localPort = rtpSock.address().port;
+    const sdp =
+      `v=0\r\n` +
+      `o=- 1002 1002 IN IP4 ${localIp}\r\n` +
+      `s=Al-Ameen-IVR-Notice\r\n` +
+      `c=IN IP4 ${localIp}\r\n` +
+      `t=0 0\r\n` +
+      `m=audio ${localPort} RTP/AVP 8\r\n` +
+      `a=rtpmap:8 PCMA/8000\r\n` +
+      `a=sendonly\r\n`;
+
+    const okResp =
+      `SIP/2.0 200 OK\r\n` +
+      `Via: ${headers['via']}\r\n` +
+      `From: ${headers['from']}\r\n` +
+      `To: ${headers['to']};tag=${toTag}\r\n` +
+      `Call-ID: ${headers['call-id']}\r\n` +
+      `CSeq: ${headers['cseq']}\r\n` +
+      `Contact: <sip:8001@${localIp}:${sipPort}>\r\n` +
+      `User-Agent: Al-Ameen-SIP-Bridge\r\n` +
+      `Content-Type: application/sdp\r\n` +
+      `Content-Length: ${Buffer.byteLength(sdp)}\r\n\r\n` +
+      sdp;
+
+    serverSocket.send(Buffer.from(okResp), rinfo.port, rinfo.address);
+
+    let rtpSeq = Math.floor(Math.random() * 5000);
+    let rtpTimestamp = Math.floor(Math.random() * 100000);
+    const rtpSsrc = Math.floor(Math.random() * 10000000);
+    let offset = 0;
+
+    // Slight 250ms delay so Yealink processes 200 OK & opens speaker before first packet
+    setTimeout(() => {
+      if (finished) return;
+      interval = setInterval(() => {
+        if (finished) return;
+        if (offset >= audioBuf.length) {
+          clearInterval(interval);
+          interval = null;
+          setTimeout(() => {
+            if (finished) return;
+            const fromMatch = headers['from']?.match(/<([^>]+)>/);
+            const targetUri = fromMatch ? fromMatch[1] : `sip:yealink@${rinfo.address}:${rinfo.port}`;
+            const byeMsg =
+              `BYE ${targetUri} SIP/2.0\r\n` +
+              `Via: SIP/2.0/UDP ${localIp}:${sipPort};branch=z9hG4bK${Math.floor(Math.random() * 1e8)}\r\n` +
+              `From: ${headers['to']};tag=${toTag}\r\n` +
+              `To: ${headers['from']}\r\n` +
+              `Call-ID: ${headers['call-id']}\r\n` +
+              `CSeq: 2 BYE\r\n` +
+              `Max-Forwards: 70\r\n` +
+              `Content-Length: 0\r\n\r\n`;
+            serverSocket.send(Buffer.from(byeMsg), rinfo.port, rinfo.address);
+            cleanup();
+          }, 400);
+          return;
+        }
+
+        const chunk = Buffer.alloc(160, 0xd5); // ALAW silence padding
+        const sliceLen = Math.min(160, audioBuf.length - offset);
+        audioBuf.copy(chunk, 0, offset, offset + sliceLen);
+        offset += 160;
+
+        const pkt = Buffer.alloc(12 + 160);
+        pkt[0] = 0x80;
+        pkt[1] = 8;
+        pkt.writeUInt16BE(rtpSeq++ & 0xffff, 2);
+        pkt.writeUInt32BE(rtpTimestamp >>> 0, 4);
+        rtpTimestamp += 160;
+        pkt.writeUInt32BE(rtpSsrc >>> 0, 8);
+        chunk.copy(pkt, 12);
+        rtpSock.send(pkt, ylMedia.port, ylMedia.ip);
+      }, 20);
+    }, 250);
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -1085,17 +1242,7 @@ function startSipBridge() {
           const check = await checkStudentCallingSchedule(student.id, student.registration_no);
           if (!check.allowed) {
             console.warn(`[Yealink SIP] Call blocked for student ${student.registration_no} (${student.student_name}): ${check.message}`);
-            const tag = Math.floor(Math.random() * 1000000);
-            const forbidden = 
-              `SIP/2.0 403 Forbidden\r\n` +
-              `Via: ${headers['via']}\r\n` +
-              `From: ${headers['from']}\r\n` +
-              `To: ${headers['to']};tag=${tag}\r\n` +
-              `Call-ID: ${headers['call-id']}\r\n` +
-              `CSeq: ${headers['cseq']}\r\n` +
-              `Reason: SIP;cause=403;text="${encodeURIComponent(check.message_bn || check.message)}"\r\n` +
-              `Content-Length: 0\r\n\r\n`;
-            serverSocket.send(Buffer.from(forbidden), rinfo.port, rinfo.address);
+            playRejectionAudioAndHangup(serverSocket, rinfo, headers, sdpBody, localIp, SIP_PORT, check);
             return;
           }
 
@@ -1463,6 +1610,10 @@ function startSipBridge() {
       serverSocket.send(Buffer.from(response), rinfo.port, rinfo.address);
 
       if (session) {
+        if (session.state === 'REJECT_IVR' && typeof session.cleanupRejection === 'function') {
+          session.cleanupRejection();
+          return;
+        }
         console.log(`[Yealink SIP] ${method} received for ${session.dialedNumber}. Ending call.`);
         endCallSession(session, method.toLowerCase());
       }

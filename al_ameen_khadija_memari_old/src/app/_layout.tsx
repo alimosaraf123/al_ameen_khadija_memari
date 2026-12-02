@@ -5,6 +5,7 @@ import {api} from '../lib/api';
 import {clearSession,getToken,subscribeSession} from '../lib/auth';
 import {canOpenRoute,PRIVATE_ROUTES} from '../lib/routeAccess';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
+import AiAssistantWidget from '../components/AiAssistantWidget';
 
 export default function Layout() {
  const [session,setSession]=useState<{checked:boolean;user:any}>({checked:false,user:null});
@@ -85,7 +86,9 @@ export default function Layout() {
   <Stack.Screen name="display-board"/>
   <Stack.Screen name="mobile-capture"/>
   {PRIVATE_ROUTES.map(name=><Stack.Protected key={name} guard={canOpenRoute(name,session.user)}><Stack.Screen name={name}/></Stack.Protected>)}
- </Stack></GestureHandlerRootView>;
+ </Stack>
+ {['super_admin','admin'].includes(String(session.user?.role||'')) && <AiAssistantWidget />}
+ </GestureHandlerRootView>;
 }
 
 export function ErrorBoundary({error}: {error: Error}) {
