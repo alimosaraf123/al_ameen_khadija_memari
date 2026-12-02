@@ -6,6 +6,49 @@ const asyncHandler = require('../utils/asyncHandler');
 
 const router = express.Router();
 
+const HF_MODEL = process.env.HF_MODEL || 'Qwen/Qwen2.5-72B-Instruct';
+const HF_ENDPOINT = 'https://router.huggingface.co/v1/chat/completions';
+
+function toOpenAiTools() {
+  return TOOL_DECLARATIONS.map((t) => ({
+    type: 'function',
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: {
+        type: 'object',
+        properties: Object.fromEntries(
+          Object.entries(t.parameters?.properties || {}).map(([k, v]) => [
+            k,
+            { type: String(v.type || 'string').toLowerCase(), description: v.description },
+          ])
+        ),
+        required: t.parameters?.required || [],
+      },
+    },
+  }));
+}
+
+async function callHuggingFace(hfToken, messages, tools = []) {
+  return axios.post(
+    HF_ENDPOINT,
+    {
+      model: HF_MODEL,
+      messages,
+      tools: tools.length ? tools : undefined,
+      tool_choice: tools.length ? 'auto' : undefined,
+      max_tokens: 512,
+    },
+    {
+      timeout: 30000,
+      headers: {
+        Authorization: `Bearer ${hfToken}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+}
+
 const GEMINI_MODELS = [
   process.env.GEMINI_MODEL || 'gemini-3-flash-preview',
   'gemini-3.1-flash-lite-preview',
@@ -602,10 +645,11 @@ async function executeTool(name, args = {}) {
 
 router.post('/chat', auth, allow('super_admin', 'admin'), asyncHandler(async (req, res) => {
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
+  const hfToken = String(process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || '').trim();
+  if (!apiKey && !hfToken) {
     return res.status(503).json({
       success: false,
-      message: 'GEMINI_API_KEY is not configured in backend .env',
+      message: 'GEMINI_API_KEY (or HF_TOKEN) is not configured in backend .env',
     });
   }
 
@@ -645,14 +689,67 @@ If you find students, list up to 8 clearly with Reg No and Class; if more exist,
   const contents = [{ role: 'user', parts: [{ text: message }] }];
 
   let firstResp;
-  try {
-    firstResp = await callGemini(apiKey, {
-      systemInstruction,
-      contents,
-      tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+  let geminiErr = null;
+  if (apiKey) {
+    try {
+      firstResp = await callGemini(apiKey, {
+        systemInstruction,
+        contents,
+        tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+      });
+    } catch (err) {
+      geminiErr = err;
+    }
+  }
+
+  // Fallback to HuggingFace Qwen/Qwen2.5-72B-Instruct if Gemini failed or key missing
+  if (!firstResp && hfToken) {
+    const hfMessages = [
+      { role: 'system', content: systemInstruction.parts[0].text },
+      { role: 'user', content: message },
+    ];
+    const hfTools = toOpenAiTools();
+    const hfResp = await callHuggingFace(hfToken, hfMessages, hfTools);
+    const hfMsg = hfResp.data?.choices?.[0]?.message || {};
+    const toolCall = hfMsg.tool_calls?.[0];
+    if (!toolCall) {
+      return res.json({
+        success: true,
+        reply: String(hfMsg.content || 'আমি বুঝতে পারিনি, আবার বলুন।').trim(),
+        navigateTo: null,
+        provider: HF_MODEL,
+      });
+    }
+    const fnName = toolCall.function?.name;
+    let fnArgs = {};
+    try {
+      fnArgs = JSON.parse(toolCall.function?.arguments || '{}');
+    } catch {}
+    const toolOutcome = await executeTool(fnName, fnArgs);
+    let hfReply = '';
+    try {
+      const hfFollowup = await callHuggingFace(hfToken, [
+        ...hfMessages,
+        hfMsg,
+        { role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(toolOutcome.result) },
+      ]);
+      hfReply = String(hfFollowup.data?.choices?.[0]?.message?.content || '').trim();
+    } catch {}
+    if (!hfReply) {
+      hfReply = 'পেজ ও ডেটা প্রস্তুত।';
+    }
+    return res.json({
+      success: true,
+      reply: hfReply,
+      navigateTo: toolOutcome.navigateTo || null,
+      tool: fnName,
+      provider: HF_MODEL,
+      data: toolOutcome.result,
     });
-  } catch (err) {
-    const st = err?.response?.status;
+  }
+
+  if (!firstResp) {
+    const st = geminiErr?.response?.status;
     if (st === 429) {
       return res.status(429).json({
         success: false,
@@ -665,7 +762,7 @@ If you find students, list up to 8 clearly with Reg No and Class; if more exist,
         message: 'Google AI সার্ভার সাময়িকভাবে ব্যস্ত (503)—কয়েক সেকেন্ড পর আবার চেষ্টা করুন।',
       });
     }
-    throw err;
+    throw geminiErr || new Error('AI provider unavailable');
   }
 
   const candidate = firstResp.data?.candidates?.[0];
