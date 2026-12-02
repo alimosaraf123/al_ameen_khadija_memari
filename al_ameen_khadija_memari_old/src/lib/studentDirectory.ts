@@ -50,9 +50,19 @@ export const STUDENT_SEARCH_FIELDS = [
   'session_to',
   'academic_session',
   'class_name',
+  'address',
+  'village',
+  'post_office',
+  'police_station',
+  'district',
   'present_village',
-  'permanent_village',
+  'present_post_office',
+  'present_police_station',
   'present_district',
+  'permanent_village',
+  'permanent_post_office',
+  'permanent_police_station',
+  'permanent_district',
 ];
 
 export function filterStudents(students: any[], filters: StudentFilters) {
