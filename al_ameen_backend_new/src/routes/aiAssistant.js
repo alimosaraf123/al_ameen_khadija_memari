@@ -614,6 +614,22 @@ router.post('/chat', auth, allow('super_admin', 'admin'), asyncHandler(async (re
     return res.status(400).json({ success: false, message: 'Message is required' });
   }
 
+  // Instant fast-path for pure registration numbers (avoids Gemini latency/503)
+  if (/^\d{3,8}$/.test(message)) {
+    const toolOutcome = await executeTool('find_student', { query: message });
+    const st = toolOutcome.result?.student;
+    const reply = st
+      ? `${st.student_name} (Reg: ${st.registration_no}, Class: ${st.class_name}${st.is_active ? '' : ', Inactive'})`
+      : `"${message}" নম্বরে কোনো ছাত্রী পাওয়া যায়নি।`;
+    return res.json({
+      success: true,
+      reply,
+      navigateTo: toolOutcome.navigateTo,
+      tool: 'find_student',
+      data: toolOutcome.result,
+    });
+  }
+
   const systemInstruction = {
     parts: [
       {
@@ -636,10 +652,17 @@ If you find students, list up to 8 clearly with Reg No and Class; if more exist,
       tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
     });
   } catch (err) {
-    if (err?.response?.status === 429) {
+    const st = err?.response?.status;
+    if (st === 429) {
       return res.status(429).json({
         success: false,
         message: 'Gemini API ফ্রি লিমিট সাময়িকভাবে পূর্ণ হয়েছে—১৫-২০ সেকেন্ড পর আবার চেষ্টা করুন।',
+      });
+    }
+    if (st === 503) {
+      return res.status(503).json({
+        success: false,
+        message: 'Google AI সার্ভার সাময়িকভাবে ব্যস্ত (503)—কয়েক সেকেন্ড পর আবার চেষ্টা করুন।',
       });
     }
     throw err;
