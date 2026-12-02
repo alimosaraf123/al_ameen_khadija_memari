@@ -65,6 +65,7 @@ export default function TerminalAdmitPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'eligible' | 'due'>('all');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -94,7 +95,9 @@ export default function TerminalAdmitPage() {
       }
       setSelectedExam(data.exam || null);
       setSubjects(Array.isArray(data.subjects) ? data.subjects : []);
-      setStudents(Array.isArray(data.students) ? data.students : []);
+      const loadedStudents: AdmitStudent[] = Array.isArray(data.students) ? data.students : [];
+      setStudents(loadedStudents);
+      setSelectedIds(loadedStudents.filter((s) => s.admit_eligible).map((s) => s.id));
       setCutoffInfo(data.cutoff || null);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to load students');
@@ -120,6 +123,23 @@ export default function TerminalAdmitPage() {
 
   const eligibleStudents = useMemo(() => students.filter((s) => s.admit_eligible), [students]);
   const dueStudentsCount = students.length - eligibleStudents.length;
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedStudents = useMemo(
+    () => eligibleStudents.filter((s) => selectedSet.has(s.id)),
+    [eligibleStudents, selectedSet]
+  );
+
+  const toggleStudent = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllEligible = () => {
+    if (selectedStudents.length === eligibleStudents.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(eligibleStudents.map((s) => s.id));
+    }
+  };
 
   const printAdmitCards = (targetStudents: AdmitStudent[]) => {
     if (!selectedExam || !targetStudents.length) {
@@ -150,68 +170,82 @@ export default function TerminalAdmitPage() {
         </table>`
       : '';
 
-    const cardsHtml = targetStudents
-      .map((st, idx) => {
-        const photoSrc = st.photo_url ? escapeHtml(imageUrl(st.photo_url)) : '';
-        return `
-          <div class="admit-card">
-            <div class="admit-header">
-              <img src="${escapeHtml(logoUrl)}" class="logo" onerror="this.style.display='none'" />
-              <div class="inst">
-                <h2>AL-AMEEN MISSION ACADEMY, MEMARI</h2>
-                <div class="sub">Admit Card — ${escapeHtml(selectedExam.exam_name)}</div>
-                <div class="meta">Class: <b>${escapeHtml(selectedExam.class_name)}</b>${
-                  selectedExam.session_name ? ` | Session: <b>${escapeHtml(selectedExam.session_name)}</b>` : ''
-                }</div>
-              </div>
-              ${
-                photoSrc
-                  ? `<img src="${photoSrc}" class="photo" onerror="this.style.display='none'" />`
-                  : `<div class="photo-box">Photo</div>`
-              }
+    const cardList = targetStudents.map((st, idx) => {
+      const photoSrc = st.photo_url ? escapeHtml(imageUrl(st.photo_url)) : '';
+      return `
+        <div class="admit-card">
+          <div class="admit-header">
+            <img src="${escapeHtml(logoUrl)}" class="logo" onerror="this.style.display='none'" />
+            <div class="inst">
+              <h2>AL-AMEEN MISSION ACADEMY, MEMARI</h2>
+              <div class="sub">Admit Card — ${escapeHtml(selectedExam.exam_name)}</div>
+              <div class="meta">Class: <b>${escapeHtml(selectedExam.class_name)}</b>${
+                selectedExam.session_name ? ` | Session: <b>${escapeHtml(selectedExam.session_name)}</b>` : ''
+              }</div>
             </div>
-            <table class="info">
-              <tr>
-                <td><b>Student Name:</b> ${escapeHtml(st.student_name)}</td>
-                <td><b>AAM Reg. No:</b> ${escapeHtml(st.registration_no)}</td>
-              </tr>
-              <tr>
-                <td><b>Class:</b> ${escapeHtml(st.class_name)}</td>
-                <td><b>Roll No:</b> ${escapeHtml(st.roll_no || '-')}</td>
-              </tr>
-              <tr>
-                <td><b>Guardian / Father:</b> ${escapeHtml(st.father_name || st.guardian_name || '-')}</td>
-                <td><b>Admit Sl:</b> ${idx + 1}</td>
-              </tr>
-            </table>
-            ${subjectRows}
-            <div class="signs">
-              <div>Signature of Student</div>
-              <div>Accountant / Office Seal</div>
-              <div>Principal / Head of Institution</div>
-            </div>
+            ${
+              photoSrc
+                ? `<img src="${photoSrc}" class="photo" onerror="this.style.display='none'" />`
+                : `<div class="photo-box">Photo</div>`
+            }
           </div>
-        `;
-      })
-      .join('');
+          <table class="info">
+            <tr>
+              <td><b>Student Name:</b> ${escapeHtml(st.student_name)}</td>
+              <td><b>AAM Reg. No:</b> ${escapeHtml(st.registration_no)}</td>
+            </tr>
+            <tr>
+              <td><b>Class:</b> ${escapeHtml(st.class_name)}</td>
+              <td><b>Roll No:</b> ${escapeHtml(st.roll_no || '-')}</td>
+            </tr>
+            <tr>
+              <td><b>Guardian / Father:</b> ${escapeHtml(st.father_name || st.guardian_name || '-')}</td>
+              <td><b>Admit Sl:</b> ${idx + 1}</td>
+            </tr>
+          </table>
+          ${subjectRows}
+          <div class="signs">
+            <div>Signature of Student</div>
+            <div>Accountant / Office Seal</div>
+            <div>Principal / Head of Institution</div>
+          </div>
+        </div>
+      `;
+    });
+
+    const pagesHtml: string[] = [];
+    for (let i = 0; i < cardList.length; i += 2) {
+      const pair = cardList.slice(i, i + 2).join('');
+      pagesHtml.push(`<div class="a4-page">${pair}</div>`);
+    }
+    const cardsHtml = pagesHtml.join('');
 
     const html = `<!doctype html>
       <html>
       <head>
         <title>${escapeHtml(selectedExam.exam_name)} - Admit Cards</title>
         <style>
-          @page { size: A4 portrait; margin: 10mm; }
+          @page { size: A4 portrait; margin: 8mm; }
           body { font-family: Arial, sans-serif; margin: 0; padding: 0; color: #0f172a; background: #fff; }
+          .a4-page {
+            display: flex;
+            flex-direction: column;
+            gap: 8mm;
+            page-break-after: always;
+            break-after: page;
+          }
+          .a4-page:last-child { page-break-after: auto; break-after: auto; }
           .admit-card {
             border: 2px solid #1e3a8a;
             border-radius: 8px;
-            padding: 14px 16px;
-            margin-bottom: 18px;
-            page-break-inside: avoid;
-            break-inside: avoid;
+            padding: 12px 14px;
+            box-sizing: border-box;
+            height: 134mm;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow: hidden;
           }
-          .admit-card:nth-child(2n) { page-break-after: always; break-after: page; }
-          .admit-card:last-child { page-break-after: auto; break-after: auto; }
           .admit-header { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #1e3a8a; padding-bottom: 10px; margin-bottom: 10px; }
           .logo { width: 54px; height: 54px; object-fit: contain; border-radius: 50%; }
           .inst { flex: 1; text-align: center; }
@@ -360,11 +394,11 @@ export default function TerminalAdmitPage() {
               </View>
 
               <TouchableOpacity
-                style={[s.printAllBtn, !eligibleStudents.length && { opacity: 0.5 }]}
-                onPress={() => printAdmitCards(eligibleStudents)}
-                disabled={!eligibleStudents.length}
+                style={[s.printAllBtn, !selectedStudents.length && { opacity: 0.5 }]}
+                onPress={() => printAdmitCards(selectedStudents)}
+                disabled={!selectedStudents.length}
               >
-                <Text style={s.btnText}>🖨️ Print All Eligible ({eligibleStudents.length})</Text>
+                <Text style={s.btnText}>🖨️ Print Selected Admits ({selectedStudents.length})</Text>
               </TouchableOpacity>
             </View>
 
@@ -375,6 +409,15 @@ export default function TerminalAdmitPage() {
                 onChangeText={setSearch}
                 placeholder="Search by Student Name, AAM Reg No, or Roll..."
               />
+              <TouchableOpacity
+                style={[s.filterBtn, selectedStudents.length === eligibleStudents.length && eligibleStudents.length > 0 && s.filterBtnActive]}
+                onPress={toggleSelectAllEligible}
+                disabled={!eligibleStudents.length}
+              >
+                <Text style={[s.filterBtnText, selectedStudents.length === eligibleStudents.length && eligibleStudents.length > 0 && s.filterBtnTextActive]}>
+                  {selectedStudents.length === eligibleStudents.length && eligibleStudents.length > 0 ? '☑ All Eligible Selected' : '☐ Select All Eligible'}
+                </Text>
+              </TouchableOpacity>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {(['all', 'eligible', 'due'] as const).map((mode) => (
                   <TouchableOpacity
@@ -390,36 +433,48 @@ export default function TerminalAdmitPage() {
               </View>
             </View>
 
-            {filteredStudents.map((st, idx) => (
-              <View key={st.id} style={[s.studentRow, !st.admit_eligible && s.studentRowDue]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: '#0f172a' }}>
-                    {idx + 1}. {st.student_name}{' '}
-                    <Text style={{ fontWeight: '500', color: '#475569' }}>
-                      (Reg: {st.registration_no}{st.roll_no ? ` • Roll: ${st.roll_no}` : ''})
-                    </Text>
-                  </Text>
-                  {st.admit_eligible ? (
-                    <Text style={{ fontSize: 12, color: '#15803d', fontWeight: '700', marginTop: 3 }}>
-                      ✓ Bill Cleared up to {cutoffInfo?.cutoff_month_label || 'previous month'} — Admit Ready
-                    </Text>
-                  ) : (
-                    <Text style={{ fontSize: 12, color: '#b91c1c', fontWeight: '700', marginTop: 3 }}>
-                      ✕ Bill Due: ₹{st.due_amount.toFixed(0)} ({st.due_count} pending
-                      {st.due_titles?.length ? `: ${st.due_titles.slice(0, 2).join(', ')}` : ''})
-                    </Text>
-                  )}
-                </View>
-
+            {filteredStudents.map((st, idx) => {
+              const isChecked = st.admit_eligible && selectedSet.has(st.id);
+              return (
                 <TouchableOpacity
-                  style={[s.printOneBtn, !st.admit_eligible && s.printOneBtnDisabled]}
-                  onPress={() => st.admit_eligible && printAdmitCards([st])}
-                  disabled={!st.admit_eligible}
+                  key={st.id}
+                  activeOpacity={st.admit_eligible ? 0.7 : 1}
+                  onPress={() => st.admit_eligible && toggleStudent(st.id)}
+                  style={[s.studentRow, !st.admit_eligible && s.studentRowDue]}
                 >
-                  <Text style={s.btnText}>{st.admit_eligible ? '🖨️ Print Admit' : 'Bill Due'}</Text>
+                  <View style={[s.checkbox, isChecked && s.checkboxChecked, !st.admit_eligible && s.checkboxDisabled]}>
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                      {isChecked ? '✓' : ''}
+                    </Text>
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: '#0f172a' }}>
+                      {idx + 1}. {st.student_name}{' '}
+                      <Text style={{ fontWeight: '500', color: '#475569' }}>
+                        (Reg: {st.registration_no}{st.roll_no ? ` • Roll: ${st.roll_no}` : ''})
+                      </Text>
+                    </Text>
+                    {st.admit_eligible ? (
+                      <Text style={{ fontSize: 12, color: '#15803d', fontWeight: '700', marginTop: 3 }}>
+                        ✓ Bill Cleared up to {cutoffInfo?.cutoff_month_label || 'previous month'} — Admit Ready
+                      </Text>
+                    ) : (
+                      <Text style={{ fontSize: 12, color: '#b91c1c', fontWeight: '700', marginTop: 3 }}>
+                        ✕ Bill Due: ₹{st.due_amount.toFixed(0)} ({st.due_count} pending
+                        {st.due_titles?.length ? `: ${st.due_titles.slice(0, 2).join(', ')}` : ''})
+                      </Text>
+                    )}
+                  </View>
+
+                  {!st.admit_eligible && (
+                    <View style={s.dueBadge}>
+                      <Text style={s.btnText}>Bill Due</Text>
+                    </View>
+                  )}
                 </TouchableOpacity>
-              </View>
-            ))}
+              );
+            })}
 
             {filteredStudents.length === 0 && (
               <Text style={{ color: '#64748b', paddingVertical: 16 }}>No students match the selected filter.</Text>
@@ -461,8 +516,19 @@ const s = StyleSheet.create({
   summaryBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 },
   cutoffText: { fontSize: 13, color: '#334155', backgroundColor: '#eff6ff', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignSelf: 'flex-start' },
   printAllBtn: { backgroundColor: '#15803d', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 },
-  printOneBtn: { backgroundColor: '#0284c7', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
-  printOneBtnDisabled: { backgroundColor: '#94a3b8' },
+  dueBadge: { backgroundColor: '#94a3b8', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: '#1e3a8a',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+  },
+  checkboxChecked: { backgroundColor: '#1e3a8a', borderColor: '#1e3a8a' },
+  checkboxDisabled: { backgroundColor: '#e2e8f0', borderColor: '#cbd5e1' },
   btnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 14 },
   input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, backgroundColor: '#fff' },
