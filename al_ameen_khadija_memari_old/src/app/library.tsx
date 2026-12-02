@@ -491,14 +491,14 @@ export default function Library() {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       JsBarcode(svg, value, {
         format: 'CODE128',
-        width: 2.2,
-        height: 75,
+        width: 1.65,
+        height: 56,
         displayValue: true,
-        fontSize: 18,
+        fontSize: 14,
         font: 'Arial',
         fontOptions: 'bold',
-        textMargin: 6,
-        margin: 10,
+        textMargin: 4,
+        margin: 8,
         background: '#ffffff',
         lineColor: '#000000',
       });
@@ -511,11 +511,11 @@ export default function Library() {
     if (w) {
       w.document.write(
         `<html><head><title>Barcode ${value}</title><style>
-          @page { size: auto; margin: 8mm; }
-          body { font-family: Arial, sans-serif; text-align: center; padding: 24px; background: #fff; }
-          .title { font-size: 20px; font-weight: 700; margin-bottom: 8px; color: #1e293b; }
-          .barcode-box { display: flex; justify-content: center; align-items: center; margin: 16px auto; }
-          .meta { font-size: 14px; color: #475569; margin-top: 8px; font-weight: 600; }
+          @page { size: auto; margin: 6mm; }
+          body { font-family: Arial, sans-serif; text-align: center; padding: 18px; background: #fff; }
+          .title { font-size: 15px; font-weight: 700; margin-bottom: 6px; color: #1e293b; }
+          .barcode-box { display: flex; justify-content: center; align-items: center; margin: 12px auto; }
+          .meta { font-size: 11px; color: #475569; margin-top: 6px; font-weight: 600; }
           button { margin-top: 20px; padding: 10px 24px; background: #0878f9; color: #fff; border: none; border-radius: 6px; font-weight: 700; font-size: 15px; cursor: pointer; }
           @media print { button { display: none; } }
         </style></head><body>
