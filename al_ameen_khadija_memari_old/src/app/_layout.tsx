@@ -87,7 +87,7 @@ export default function Layout() {
   <Stack.Screen name="mobile-capture"/>
   {PRIVATE_ROUTES.map(name=><Stack.Protected key={name} guard={canOpenRoute(name,session.user)}><Stack.Screen name={name}/></Stack.Protected>)}
  </Stack>
- {['super_admin','admin'].includes(String(session.user?.role||'')) && <AiAssistantWidget />}
+ {Platform.OS==='web' && ['super_admin','admin'].includes(String(session.user?.role||'')) && <AiAssistantWidget />}
  </GestureHandlerRootView>;
 }
 

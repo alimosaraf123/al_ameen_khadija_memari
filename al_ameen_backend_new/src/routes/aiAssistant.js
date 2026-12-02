@@ -685,7 +685,16 @@ If you find students, list up to 8 clearly with Reg No and Class; if more exist,
     finalReply = finalParts.map((p) => p.text || '').join('').trim();
   } catch {
     // Fallback summary if 2nd Gemini call hits rate limit
-    finalReply = JSON.stringify(toolOutcome.result);
+    const resObj = toolOutcome.result || {};
+    if (resObj.label || resObj.opened) {
+      finalReply = `${resObj.label || resObj.opened} পেজ খোলা হচ্ছে।`;
+    } else if (typeof resObj.total_students === 'number') {
+      finalReply = `মোট ${resObj.total_students} জন ছাত্র/ছাত্রী পাওয়া গেছে।`;
+    } else if (typeof resObj.count === 'number') {
+      finalReply = `মোট ${resObj.count} টি রেকর্ড পাওয়া গেছে।`;
+    } else {
+      finalReply = 'পেজ ও ডেটা প্রস্তুত।';
+    }
   }
   if (!finalReply) finalReply = 'পেজ ও ডেটা প্রস্তুত।';
 
