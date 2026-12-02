@@ -423,7 +423,16 @@ export default function Library() {
     setShowBookForm(true);
   };
 
+  const showLibAlert = (msg: string) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.alert === 'function') {
+      window.alert(msg);
+    } else {
+      Alert.alert('Library', msg);
+    }
+  };
+
   const add = async () => {
+    const wasEditing = Boolean(editing);
     try {
       if (editing) {
         await api('/api/service-panels/library/books/' + editing.id, {
@@ -438,9 +447,9 @@ export default function Library() {
       }
       clearBook();
       await loadBooks();
-      Alert.alert('Library', editing ? 'Book updated.' : 'Book added.');
+      showLibAlert(wasEditing ? 'Book updated.' : 'Book added.');
     } catch (e: any) {
-      Alert.alert('Library', e.message);
+      showLibAlert(e.message || 'Failed to save book.');
     }
   };
 
@@ -460,6 +469,9 @@ export default function Library() {
     setPurchaseDate(x.purchase_date ? String(x.purchase_date).slice(0, 10) : '');
     setRackNo(x.rack_no || '');
     setShowBookForm(true);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const archiveBook = (x: any) =>
