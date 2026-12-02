@@ -108,15 +108,25 @@ function playRejectionAudioAndHangup(serverSocket, rinfo, headers, sdpBody, loca
 
   rtpSock.bind(0, () => {
     const localPort = rtpSock.address().port;
+    let targetIp = ylMedia.ip;
+    let targetPort = ylMedia.port;
+    rtpSock.on('message', (_msg, remote) => {
+      if (remote?.port) {
+        targetIp = remote.address;
+        targetPort = remote.port;
+      }
+    });
+
     const sdp =
       `v=0\r\n` +
       `o=- 1002 1002 IN IP4 ${localIp}\r\n` +
       `s=Al-Ameen-IVR-Notice\r\n` +
       `c=IN IP4 ${localIp}\r\n` +
       `t=0 0\r\n` +
-      `m=audio ${localPort} RTP/AVP 8\r\n` +
+      `m=audio ${localPort} RTP/AVP 8 0\r\n` +
       `a=rtpmap:8 PCMA/8000\r\n` +
-      `a=sendonly\r\n`;
+      `a=rtpmap:0 PCMU/8000\r\n` +
+      `a=sendrecv\r\n`;
 
     const okResp =
       `SIP/2.0 200 OK\r\n` +
@@ -178,7 +188,9 @@ function playRejectionAudioAndHangup(serverSocket, rinfo, headers, sdpBody, loca
         rtpTimestamp += 160;
         pkt.writeUInt32BE(rtpSsrc >>> 0, 8);
         chunk.copy(pkt, 12);
-        rtpSock.send(pkt, ylMedia.port, ylMedia.ip);
+        if (targetPort) {
+          rtpSock.send(pkt, targetPort, targetIp);
+        }
       }, 20);
     }, 250);
   });
