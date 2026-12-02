@@ -159,21 +159,7 @@ export default function Teacher(){
  const recentNotice=notices.find((n:any)=>Date.now()-new Date(n.published_at||n.created_at||0).getTime()<48*60*60*1000);
  return <SafeAreaView style={s.page}><ScrollView contentContainerStyle={s.content}><AcademyHeader profilePhoto={photo||undefined} hideDefaultActions extraActions={<><TouchableOpacity style={[s.headerItem,{backgroundColor:'#047857'}]} onPress={()=>setPrayerModal(true)}><Text style={s.headerText}>🕌 নামাজ</Text></TouchableOpacity><TouchableOpacity style={[s.headerItem,{backgroundColor:'#157347'}]} onPress={()=>router.push(roomStatus?.room_name ? { pathname: '/attendance', params: { room: roomStatus.room_name } } : '/attendance')}><Text style={s.headerText}>Atte.</Text></TouchableOpacity><TouchableOpacity style={[s.headerItem,{backgroundColor:'#2369b3'}]} onPress={()=>setExamMenu(true)}><Text style={s.headerText}>Exam</Text></TouchableOpacity><TouchableOpacity style={[s.headerItem,{backgroundColor:'#c56a14'}]} onPress={()=>setRoomMenu(true)}><Text style={s.headerText}>Room</Text></TouchableOpacity><TouchableOpacity style={[s.headerItem,{backgroundColor:'#475569'}]} onPress={()=>setMoreMenu(true)}><Text style={s.headerText}>More...</Text></TouchableOpacity>{items.map(([title,path,color])=><TouchableOpacity key={title} style={[s.headerItem,{backgroundColor:color}]} onPress={()=>router.push(path as any)}><Text style={s.headerText}>{title}</Text></TouchableOpacity>)}</>}/>
  <View style={s.profile}><View style={{flex:1}}><Text style={s.greeting}>{greeting()}, {first}</Text><Text style={s.title}>{first}'s Dashboard</Text></View></View>
- <TouchableOpacity style={s.prayerBanner} onPress={()=>setPrayerModal(true)}>
-  <View style={{flexDirection:'row',alignItems:'center',gap:10,flex:1}}>
-    <Text style={{fontSize:22}}>🕌</Text>
-    <View style={{flex:1}}>
-      <View style={{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'}}>
-        <Text style={s.prayerBannerTitle}>নামাজের সময়সূচি (হানাফী মাযহাব)</Text>
-        <Text style={s.prayerBadge}>{prayerSchedule.currentWaqt.split(' ')[1] || 'ওয়াক্ত'}</Text>
-      </View>
-      <Text style={s.prayerBannerSub}>{prayerSchedule.bengaliDate} · {prayerSchedule.hijriDate}</Text>
-    </View>
-  </View>
-  <View style={s.prayerBannerBtn}>
-    <Text style={s.prayerBannerBtnText}>সময়সূচি →</Text>
-  </View>
- </TouchableOpacity><View style={s.availability}><Text style={s.availabilityLabel}>Mission Status</Text><TouchableOpacity disabled={submittingAvailability} style={[s.availabilityButton,availability==='Present'&&s.availabilityIn,submittingAvailability&&{opacity:0.6}]} onPress={()=>handleSetAvailability('Present')}><Text style={s.availabilityText}>{submittingAvailability?'CHECKING...':'IN / PRESENT'}</Text></TouchableOpacity><TouchableOpacity disabled={submittingAvailability} style={[s.availabilityButton,availability==='Absent'&&s.availabilityOut,submittingAvailability&&{opacity:0.6}]} onPress={()=>handleSetAvailability('Absent')}><Text style={s.availabilityText}>{submittingAvailability?'CHECKING...':'OUT / ABSENT'}</Text></TouchableOpacity></View>{recentNotice&&<TouchableOpacity style={s.noticeBanner} onPress={()=>router.push('/notices')}><Text style={s.noticeBannerTitle}>New Notice</Text><Text style={s.noticeBannerText}>{recentNotice.title}</Text><Text style={s.newBlink}>NEW</Text></TouchableOpacity>}
+ <View style={s.availability}><Text style={s.availabilityLabel}>Mission Status</Text><TouchableOpacity disabled={submittingAvailability} style={[s.availabilityButton,availability==='Present'&&s.availabilityIn,submittingAvailability&&{opacity:0.6}]} onPress={()=>handleSetAvailability('Present')}><Text style={s.availabilityText}>{submittingAvailability?'CHECKING...':'IN / PRESENT'}</Text></TouchableOpacity><TouchableOpacity disabled={submittingAvailability} style={[s.availabilityButton,availability==='Absent'&&s.availabilityOut,submittingAvailability&&{opacity:0.6}]} onPress={()=>handleSetAvailability('Absent')}><Text style={s.availabilityText}>{submittingAvailability?'CHECKING...':'OUT / ABSENT'}</Text></TouchableOpacity></View>{recentNotice&&<TouchableOpacity style={s.noticeBanner} onPress={()=>router.push('/notices')}><Text style={s.noticeBannerTitle}>New Notice</Text><Text style={s.noticeBannerText}>{recentNotice.title}</Text><Text style={s.newBlink}>NEW</Text></TouchableOpacity>}
  {roomStatus?.has_room && (
    roomStatus.submitted ? (
      <View style={s.roomStatusCardSubmitted}>
