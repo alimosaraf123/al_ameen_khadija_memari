@@ -136,14 +136,14 @@ export default function TerminalAdmitPage() {
 
     const subjectRows = subjects.length
       ? `<table class="sched">
-          <thead><tr><th>Subject</th><th>Exam Date</th><th>Full Marks</th></tr></thead>
+          <thead><tr><th>Subject</th><th>Exam Date</th></tr></thead>
           <tbody>
             ${subjects
               .map(
                 (sub) =>
                   `<tr><td>${escapeHtml(sub.subject_name)}</td><td>${
                     sub.exam_date ? escapeHtml(String(sub.exam_date).slice(0, 10)) : '-'
-                  }</td><td>${Number(sub.full_marks || 0)}</td></tr>`
+                  }</td></tr>`
               )
               .join('')}
           </tbody>
@@ -162,7 +162,7 @@ export default function TerminalAdmitPage() {
                 <div class="sub">Admit Card — ${escapeHtml(selectedExam.exam_name)}</div>
                 <div class="meta">Class: <b>${escapeHtml(selectedExam.class_name)}</b>${
                   selectedExam.session_name ? ` | Session: <b>${escapeHtml(selectedExam.session_name)}</b>` : ''
-                } | Bill Cleared Up To: <b>${escapeHtml(cutoffInfo?.cutoff_month_label || 'Previous Month')}</b></div>
+                }</div>
               </div>
               ${
                 photoSrc
