@@ -226,6 +226,7 @@ export default function Library() {
   }, [books, bookSearch, selectedBook, dismissSuggestions]);
 
   const [barcodeModalBook, setBarcodeModalBook] = useState<any>(null);
+  const [selectedBookIds, setSelectedBookIds] = useState<number[]>([]);
   const [receiptModal, setReceiptModal] = useState<IssueReceiptData | null>(null);
 
   const [status, setStatus] = useState('issued');
@@ -492,6 +493,102 @@ export default function Library() {
         },
       },
     ]);
+
+  const toggleSelectBook = (id: number) => {
+    setSelectedBookIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllBooks = () => {
+    const visibleIds = sortedBooks.map((b: any) => Number(b.id)).filter(Boolean);
+    if (visibleIds.length > 0 && visibleIds.every((id) => selectedBookIds.includes(id))) {
+      setSelectedBookIds([]);
+    } else {
+      setSelectedBookIds(visibleIds);
+    }
+  };
+
+  const printSelectedBarcodes = () => {
+    if (typeof window === 'undefined') return Alert.alert('Barcode', 'Print from the web panel.');
+    const selectedSet = new Set(selectedBookIds);
+    const chosen = sortedBooks.filter((b: any) => selectedSet.has(Number(b.id)));
+    if (!chosen.length) {
+      showLibAlert('Please select at least 1 book using the checkboxes.');
+      return;
+    }
+
+    const labelCards = chosen.map((x: any) => {
+      const value = String(x.accession_no || x.book_number || '').trim();
+      let svgHtml = '';
+      try {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        JsBarcode(svg, value, {
+          format: 'CODE128',
+          width: 1.4,
+          height: 44,
+          displayValue: true,
+          fontSize: 12,
+          font: 'Arial',
+          fontOptions: 'bold',
+          textMargin: 2,
+          margin: 4,
+          background: '#ffffff',
+          lineColor: '#000000',
+        });
+        svgHtml = svg.outerHTML;
+      } catch {}
+      return `
+        <div class="label-card">
+          <div class="title">${String(x.title || 'Book').slice(0, 32)}</div>
+          <div class="barcode-wrap">${svgHtml || `<b>${value}</b>`}</div>
+          <div class="meta">No: ${String(x.book_number || '-')} | Cls: ${String(x.book_class || '-')} | Rack: ${String(x.rack_no || '-')}</div>
+        </div>
+      `;
+    });
+
+    const pages: string[] = [];
+    for (let i = 0; i < labelCards.length; i += 18) {
+      pages.push(`<div class="a4-page">${labelCards.slice(i, i + 18).join('')}</div>`);
+    }
+
+    const html = `<!doctype html><html><head><title>Library Barcodes (${chosen.length})</title><style>
+      @page { size: A4 portrait; margin: 7mm; }
+      body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #fff; }
+      .a4-page {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(6, 43mm);
+        gap: 3mm;
+        page-break-after: always;
+        break-after: page;
+      }
+      .a4-page:last-child { page-break-after: auto; break-after: auto; }
+      .label-card {
+        border: 1px dashed #cbd5e1;
+        border-radius: 4px;
+        padding: 4px 6px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      .title { font-size: 11px; font-weight: 700; color: #0f172a; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+      .barcode-wrap { display: flex; justify-content: center; align-items: center; max-width: 100%; }
+      .barcode-wrap svg { max-width: 100%; height: auto; }
+      .meta { font-size: 9px; color: #475569; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+      @media print { .no-print { display: none; } }
+    </style></head><body>${pages.join('')}<script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>`;
+
+    const w = window.open('', '_blank', 'width=900,height=700');
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    } else {
+      showLibAlert('Popup blocked. Please allow popups to print barcodes.');
+    }
+  };
 
   const printBarcode = (x: any) => {
     if (typeof window === 'undefined') return Alert.alert('Barcode', 'Print from the web panel.');
@@ -1013,11 +1110,30 @@ export default function Library() {
               </View>
             </View>
 
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+              <TouchableOpacity style={s.light} onPress={toggleSelectAllBooks}>
+                <Text style={{ fontWeight: '700', color: '#1e293b' }}>
+                  {sortedBooks.length > 0 && sortedBooks.every((b: any) => selectedBookIds.includes(Number(b.id)))
+                    ? '☑ Deselect All'
+                    : '☐ Select All'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.barcode, { paddingHorizontal: 14, paddingVertical: 8 }, !selectedBookIds.length && { opacity: 0.5 }]}
+                onPress={printSelectedBarcodes}
+                disabled={!selectedBookIds.length}
+              >
+                <Text style={s.white}>🖨️ Print Selected Barcodes ({selectedBookIds.length}) — 18/Page</Text>
+              </TouchableOpacity>
+            </View>
+
             <CatalogueTable
               books={sortedBooks}
               sortKey={sortKey}
               sortAsc={sortAsc}
               onSort={toggleSort}
+              selectedBookIds={selectedBookIds}
+              onToggleSelect={toggleSelectBook}
               onBarcode={(b: any) => setBarcodeModalBook(b)}
               onEdit={editBook}
               onArchive={archiveBook}
@@ -1438,6 +1554,8 @@ const CatalogueTable = ({
   sortKey,
   sortAsc,
   onSort,
+  selectedBookIds = [],
+  onToggleSelect,
   onBarcode,
   onEdit,
   onArchive,
@@ -1445,6 +1563,9 @@ const CatalogueTable = ({
   <TableScrollWrapper nativeID="libraryTableScroll" style={s.tableScrollFrame}>
     <View style={s.catalogueTable}>
       <View style={[s.tr, s.th, s.stickyHeader]}>
+        <View style={[s.catalogueHeadWrap, { width: 44, alignItems: 'center' }]}>
+          <Text style={s.catalogueHead}>✓</Text>
+        </View>
         {CATALOGUE_COLUMNS.map(col => {
           const isSorted = sortKey === col.key;
           if (!col.sortable) {
@@ -1482,11 +1603,32 @@ const CatalogueTable = ({
           );
         })}
       </View>
-      {books.map((x: any, i: number) => (
+      {books.map((x: any, i: number) => {
+        const isChecked = selectedBookIds.includes(Number(x.id));
+        return (
         <View
           key={String(x.id || x.accession_no || 'book') + '-' + i}
           style={[s.tr, i % 2 === 1 ? s.trAlt : null]}
         >
+          <TouchableOpacity
+            onPress={() => onToggleSelect && onToggleSelect(Number(x.id))}
+            style={{ width: 44, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 }}
+          >
+            <View
+              style={{
+                width: 20,
+                height: 20,
+                borderRadius: 4,
+                borderWidth: 2,
+                borderColor: '#1e3a8a',
+                backgroundColor: isChecked ? '#1e3a8a' : '#fff',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{isChecked ? '✓' : ''}</Text>
+            </View>
+          </TouchableOpacity>
           <Text style={[s.catalogueCell, { width: 130 }]}>{x.book_number || '-'}</Text>
           <Text style={[s.catalogueCell, { width: 140 }]}>{x.accession_no}</Text>
           <Text style={[s.catalogueCell, { width: 250 }]}>{x.title}</Text>
@@ -1512,7 +1654,8 @@ const CatalogueTable = ({
             </TouchableOpacity>
           </View>
         </View>
-      ))}
+        );
+      })}
       {books.length === 0 && (
         <View style={{ padding: 24 }}>
           <Text style={s.empty}>No books found matching the criteria.</Text>
