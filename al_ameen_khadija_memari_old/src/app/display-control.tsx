@@ -353,13 +353,22 @@ export default function DisplayControl() {
       ...current,
       [start]: isOff ? DEFAULTS[start] || '06:00' : 'off',
       [end]: isOff ? DEFAULTS[end] || '13:00' : 'off',
+      ...(start === 'result_start_time' ? { mode: 'display' } : {}),
     };
-    settingsRef.current = next;
-    setSettings(next);
+    settingsRef.current = { ...next, mode: current.mode };
+    setSettings({ ...next, mode: current.mode });
     if (await put(next)) {
+      if (current.mode !== settingsRef.current.mode) {
+        const keepTab = { ...settingsRef.current, mode: current.mode };
+        settingsRef.current = keepTab;
+        setSettings(keepTab);
+      }
       Alert.alert(isOff ? `${label} On` : `${label} Off`, `${label} is now ${isOff ? 'on' : 'off'} on the projector.`);
     } else {
       await load();
+      const keepTab = { ...settingsRef.current, mode: current.mode };
+      settingsRef.current = keepTab;
+      setSettings(keepTab);
     }
   };
 
