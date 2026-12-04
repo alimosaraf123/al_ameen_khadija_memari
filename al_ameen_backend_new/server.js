@@ -117,6 +117,7 @@ app.use('/api/calls',require('./src/routes/calls'));
 app.use('/api/calling-schedules',...moduleAccess(['rooms','rooms_support','students']),require('./src/routes/callingSchedule'));
 app.use('/api/calling-booth',require('./src/routes/callingBooth').router);
 app.use('/api/pa-announcement',require('./src/routes/paAnnouncement'));
+app.get('/pa-receiver',require('./src/routes/paAnnouncement').serveReceiverPage);
 app.use('/api/ai-assistant',require('./src/routes/aiAssistant'));
 
 app.use((err,req,res,next)=>{console.error(err);if(err.code==='CLOUDINARY_NOT_CONFIGURED')return res.status(503).json({success:false,message:err.message});res.status(err.status||500).json({success:false,message:err.status?err.message:'Server error',error:process.env.NODE_ENV==='development'?err.message:undefined});});
