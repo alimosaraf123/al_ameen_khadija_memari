@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import AcademyHeader from '../components/AcademyHeader';
-import { api } from '../lib/api';
+import { api, getApiBase } from '../lib/api';
+import { getToken } from '../lib/auth';
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -324,99 +325,69 @@ export default function PaAnnouncementPage() {
     setMuted(next);
   };
 
-  // Receiver polling loop
+  // Receiver SSE audio stream loop
   useEffect(() => {
     if (mode !== 'receiver' || !receiverActive || !isWeb) return;
     let cancelled = false;
-    let currentSid: string | null = null;
-    let localAddedOffers = 0;
+    let es: EventSource | null = null;
+    let nextTime = 0;
 
-    const handleSession = async (session: any) => {
-      if (!session || !session.active) {
-        if (currentSid) {
-          currentSid = null;
-          localAddedOffers = 0;
-          cleanupPeer();
-          setRxStatus('standby');
-          setRxBroadcaster('');
-        }
-        return;
-      }
-
-      if (currentSid !== session.sessionId) {
-        cleanupPeer();
-        currentSid = session.sessionId;
-        localAddedOffers = 0;
-        setRxStatus('connecting');
-        setRxBroadcaster(session.broadcasterName || 'Admin');
-
-        const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-        pcRef.current = pc;
-
-        pc.ontrack = event => {
-          const remoteStream = event.streams[0];
-          if (audioElRef.current && remoteStream) {
-            audioElRef.current.srcObject = remoteStream;
-            void audioElRef.current.play().catch(() => {});
-          }
-          setRxStatus('playing');
-        };
-
-        pc.onicecandidate = event => {
-          if (event.candidate && currentSid) {
-            void api('/api/pa-announcement/receiver/candidate', {
-              method: 'POST',
-              body: JSON.stringify({
-                sessionId: currentSid,
-                candidate: event.candidate.toJSON(),
-              }),
-            }).catch(() => {});
-          }
-        };
-
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'connected') setRxStatus('playing');
-        };
-
-        await pc.setRemoteDescription(new RTCSessionDescription(session.offer));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        await api('/api/pa-announcement/receiver/answer', {
-          method: 'POST',
-          body: JSON.stringify({
-            sessionId: currentSid,
-            answer: pc.localDescription,
-          }),
-        });
-      }
-
-      if (pcRef.current && Array.isArray(session.offerCandidates)) {
-        while (localAddedOffers < session.offerCandidates.length) {
-          const cand = session.offerCandidates[localAddedOffers++];
-          try {
-            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand));
-          } catch {}
-        }
-      }
-    };
-
-    const poll = async () => {
-      if (cancelled) return;
+    const playPcm16 = (b64: string, sr: number) => {
       try {
-        const res = await api('/api/pa-announcement/receiver/poll', {
-          method: 'POST',
-          body: JSON.stringify({ deviceName: 'Ahuja SSB-120 Mobile' }),
-        });
-        if (!cancelled) await handleSession(res.session);
+        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
+        const c = audioCtxRef.current!;
+        if (c.state === 'suspended') void c.resume();
+        const bin = atob(b64);
+        const len = bin.length >> 1;
+        const buf = c.createBuffer(1, len, sr || 16000);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          const lo = bin.charCodeAt(i * 2);
+          const hi = bin.charCodeAt(i * 2 + 1);
+          let val = (hi << 8) | lo;
+          if (val >= 0x8000) val -= 0x10000;
+          ch[i] = val / 32768;
+        }
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        src.connect(c.destination);
+        const now = c.currentTime;
+        if (nextTime < now) nextTime = now + 0.05;
+        src.start(nextTime);
+        nextTime += buf.duration;
       } catch {}
     };
 
-    void poll();
-    const id = setInterval(() => void poll(), 1000);
+    const startStream = async () => {
+      try {
+        const token = await getToken();
+        if (cancelled || !token) return;
+        const base = getApiBase().replace(/\/$/, '');
+        es = new EventSource(`${base}/api/pa-announcement/stream?token=${encodeURIComponent(token)}`);
+        es.onmessage = ev => {
+          if (cancelled) return;
+          try {
+            const d = JSON.parse(ev.data);
+            if (d.pcm16) {
+              setRxStatus('playing');
+              setRxBroadcaster(d.broadcaster || 'Admin');
+              playPcm16(d.pcm16, d.sampleRate);
+            }
+          } catch {}
+        };
+        es.onerror = () => {
+          if (!cancelled) setRxStatus('connecting');
+        };
+      } catch {}
+    };
+
+    void startStream();
     return () => {
       cancelled = true;
-      clearInterval(id);
-      cleanupPeer();
+      if (es) {
+        try { es.close(); } catch {}
+      }
       setRxStatus('standby');
     };
   }, [mode, receiverActive, isWeb]);
