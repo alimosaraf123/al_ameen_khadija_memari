@@ -184,6 +184,7 @@ export default function PaAnnouncementPage() {
       // Mic level meter + Live PCM16 Relay to /api/pa-announcement/audio
       const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
       const ctx = new Ctx({ sampleRate: 16000 });
+      if (ctx.state === 'suspended') await ctx.resume();
       audioCtxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -198,8 +199,11 @@ export default function PaAnnouncementPage() {
       }, 100);
 
       const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
       src.connect(proc);
-      proc.connect(ctx.destination);
+      proc.connect(silentGain);
+      silentGain.connect(ctx.destination);
       proc.onaudioprocess = (ev: any) => {
         if (!streamRef.current) return;
         const track = streamRef.current.getAudioTracks()[0];
