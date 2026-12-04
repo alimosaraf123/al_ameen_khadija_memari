@@ -949,12 +949,33 @@ export default function DepositFund() {
                 returnKeyType="done"
 
               />
+              )}
 
 
-              <Field
-                spellCheck={true}
-                autoCorrect={true}
-                placeholder={
+              {Platform.OS === 'web' ? (
+                <input
+                  type="text"
+                  spellCheck={true}
+                  lang="en"
+                  value={details}
+                  onChange={(e: any) => setDetails(e.target.value)}
+                  placeholder={transactionType === 'deposit' ? 'Details (e.g. Guardian Deposit)' : 'Withdrawal Details (e.g. Medicine)'}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 8,
+                    padding: '11px 12px',
+                    fontSize: 14,
+                    marginBottom: 10,
+                    backgroundColor: '#fff',
+                  }}
+                />
+              ) : (
+                <Field
+                  spellCheck={true}
+                  autoCorrect={true}
+                  placeholder={
                   transactionType ===
                     'deposit'
 
@@ -973,6 +994,7 @@ export default function DepositFund() {
                 returnKeyType="done"
 
               />
+              )}
 
 
               <Field
@@ -991,6 +1013,7 @@ export default function DepositFund() {
                 returnKeyType="done"
 
               />
+              )}
 
 
               {transactionType === 'deposit' && <Field
