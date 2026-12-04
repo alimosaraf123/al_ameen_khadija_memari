@@ -172,11 +172,13 @@ export default function CallingScheduleScreen() {
   const [dpSelectedIds, setDpSelectedIds] = useState<number[]>([]);
   const [dpLoading, setDpLoading] = useState(false);
   const [dpSaving, setDpSaving] = useState(false);
+  const [dpStatusMsg, setDpStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const openScheduleStudentsModal = async (sched: any) => {
     setDpScheduleId(sched.id);
     setDpClass(sched.class_name || 'IX');
     setDpGender(sched.gender || 'Female');
+    setDpStatusMsg(null);
     setDpVisible(true);
     setDpLoading(true);
     try {
@@ -199,17 +201,23 @@ export default function CallingScheduleScreen() {
   const saveScheduleStudents = async () => {
     if (!dpScheduleId) return;
     setDpSaving(true);
+    setDpStatusMsg(null);
     try {
       await api(`/api/calling-schedules/${dpScheduleId}/students`, {
         method: 'PUT',
         body: JSON.stringify({ student_ids: dpSelectedIds }),
       });
-      setDpVisible(false);
+      const msg = `Save successfully! (${dpSelectedIds.length} students allowed)`;
+      setDpStatusMsg({ ok: true, text: msg });
       fetchSchedules();
-      if (Platform.OS === 'web') window.alert(`Weekly call permission saved for ${dpSelectedIds.length} students!`);
-      else Alert.alert('Success', `Weekly call permission saved for ${dpSelectedIds.length} students!`);
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Success', msg);
+      setDpVisible(false);
     } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not save');
+      const errMsg = e?.message || 'Could not save';
+      setDpStatusMsg({ ok: false, text: errMsg });
+      if (Platform.OS === 'web') window.alert(errMsg);
+      else Alert.alert('Error', errMsg);
     } finally {
       setDpSaving(false);
     }
@@ -2589,6 +2597,14 @@ export default function CallingScheduleScreen() {
                   </ScrollView>
                 </View>
               )}
+
+              {dpStatusMsg ? (
+                <View style={{ marginTop: 10, padding: 10, borderRadius: 8, backgroundColor: dpStatusMsg.ok ? '#dcfce7' : '#fee2e2' }}>
+                  <Text style={{ color: dpStatusMsg.ok ? '#166534' : '#991b1b', fontWeight: '700', fontSize: 13 }}>
+                    {dpStatusMsg.ok ? '✅ ' : '❌ '}{dpStatusMsg.text}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 14, justifyContent: 'flex-end' }}>
                 <TouchableOpacity
