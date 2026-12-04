@@ -788,6 +788,14 @@ export default function Dashboard() {
             <Text style={[s.navBtnText, { color: '#047857', fontWeight: '800' }]}>নামাজ</Text>
           </TouchableOpacity>
 
+          <TouchableOpacity
+            style={[s.navBtn, { borderColor: '#1d4ed8', backgroundColor: '#eff6ff' }]}
+            onPress={() => navigateToPath('/deposit-fund')}
+          >
+            <Text style={s.navBtnIcon}>💰</Text>
+            <Text style={[s.navBtnText, { color: '#1d4ed8', fontWeight: '800' }]}>SDF</Text>
+          </TouchableOpacity>
+
           {userRole === 'super_admin' && (
             <TouchableOpacity style={[s.navBtn, s.navBtnAdmin]} onPress={() => router.push('/system-admin' as any)}>
               <Text style={s.navBtnIcon}>⚙️</Text>

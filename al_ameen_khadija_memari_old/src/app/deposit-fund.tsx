@@ -952,7 +952,8 @@ export default function DepositFund() {
 
 
               <Field
-
+                spellCheck={true}
+                autoCorrect={true}
                 placeholder={
                   transactionType ===
                     'deposit'
