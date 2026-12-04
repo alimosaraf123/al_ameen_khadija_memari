@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const { auth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -15,6 +16,7 @@ let receiverState = {
 };
 
 let activeSession = null;
+const sseClients = new Set();
 
 function isReceiverOnline() {
   return Date.now() - receiverState.onlineAt < RECEIVER_TTL_MS;
@@ -36,7 +38,56 @@ function requireStaff(req, res, next) {
   next();
 }
 
+// SSE audio stream for receiver (token passed via ?token= because EventSource doesn't support headers)
+router.get('/stream', (req, res) => {
+  const token = String(req.query.token || '');
+  if (!token) return res.status(401).end();
+  try {
+    const user = jwt.verify(token, process.env.JWT_SECRET);
+    if (!user || user.role === 'guardian') return res.status(403).end();
+  } catch {
+    return res.status(401).end();
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const client = { res };
+  sseClients.add(client);
+  receiverState.onlineAt = Date.now();
+
+  const hb = setInterval(() => {
+    receiverState.onlineAt = Date.now();
+    try {
+      res.write(': ping\n\n');
+    } catch {}
+  }, 8000);
+
+  req.on('close', () => {
+    clearInterval(hb);
+    sseClients.delete(client);
+  });
+});
+
 router.use(auth, requireStaff);
+
+router.post('/audio', (req, res) => {
+  const { pcm16, sampleRate } = req.body || {};
+  if (!pcm16) return res.json({ success: true, listeners: sseClients.size });
+  const payload = JSON.stringify({
+    pcm16,
+    sampleRate: Number(sampleRate) || 16000,
+    broadcaster: req.user.loginId || 'Admin',
+  });
+  for (const client of sseClients) {
+    try {
+      client.res.write(`data: ${payload}\n\n`);
+    } catch {}
+  }
+  res.json({ success: true, listeners: sseClients.size });
+});
 
 router.get('/status', (req, res) => {
   const session = getActiveSession();
@@ -201,7 +252,7 @@ button{border:none;font-weight:700;color:#fff;cursor:pointer}
 </div>
 <script>
 var token = localStorage.getItem('pa_rx_token') || '';
-var active = false, timer = null, pc = null, curSid = null, candIdx = 0;
+var active = false, es = null, actx = null, nextTime = 0;
 function showBox(){
   document.getElementById('loginBox').className = token ? 'hide' : '';
   document.getElementById('rxBox').className = token ? '' : 'hide';
@@ -236,74 +287,72 @@ function doLogin(){
 function doLogout(){
   deactivate(); token = ''; localStorage.removeItem('pa_rx_token'); showBox();
 }
+function ensureCtx(){
+  var Ctx = window.AudioContext || window.webkitAudioContext;
+  if(!actx) actx = new Ctx();
+  if(actx.state === 'suspended') actx.resume();
+  return actx;
+}
 function testTone(){
   try{
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    var c = new Ctx(); var o = c.createOscillator(); var g = c.createGain();
+    var c = ensureCtx(); var o = c.createOscillator(); var g = c.createGain();
     o.frequency.value = 700; g.gain.value = 0.25;
     o.connect(g); g.connect(c.destination); o.start();
-    setTimeout(function(){ try{o.stop(); c.close();}catch(e){} }, 350);
+    setTimeout(function(){ try{o.stop();}catch(e){} }, 350);
   }catch(e){}
 }
-function closePc(){
-  if(pc){ try{pc.close();}catch(e){} pc = null; }
-  curSid = null; candIdx = 0;
-  var a = document.getElementById('aud'); if(a) a.srcObject = null;
+function playPcm16(b64, sr){
+  try{
+    var c = ensureCtx();
+    var bin = atob(b64);
+    var len = bin.length >> 1;
+    var buf = c.createBuffer(1, len, sr || 16000);
+    var ch = buf.getChannelData(0);
+    for(var i = 0; i < len; i++){
+      var lo = bin.charCodeAt(i * 2);
+      var hi = bin.charCodeAt(i * 2 + 1);
+      var val = (hi << 8) | lo;
+      if(val >= 0x8000) val -= 0x10000;
+      ch[i] = val / 32768;
+    }
+    var src = c.createBufferSource();
+    src.buffer = buf;
+    src.connect(c.destination);
+    var now = c.currentTime;
+    if(nextTime < now) nextTime = now + 0.05;
+    src.start(nextTime);
+    nextTime += buf.duration;
+  }catch(e){}
 }
 function activate(){
-  testTone(); active = true;
+  testTone(); active = true; nextTime = 0;
   document.getElementById('actBtn').className = 'green hide';
   document.getElementById('stopBtn').className = 'red';
   setSt('Receiver Active - Waiting...', 'status ok');
-  poll(); timer = setInterval(poll, 1000);
+  if(es){ try{es.close();}catch(e){} }
+  es = new EventSource('/api/pa-announcement/stream?token=' + encodeURIComponent(token));
+  es.onmessage = function(ev){
+    if(!active) return;
+    try{
+      var d = JSON.parse(ev.data);
+      if(d.pcm16){
+        setSt('LIVE: ' + (d.broadcaster || 'Admin'), 'status live');
+        playPcm16(d.pcm16, d.sampleRate);
+      }
+    }catch(e){}
+  };
+  es.onerror = function(){
+    if(active) setSt('Reconnecting...', 'status');
+  };
 }
 function deactivate(){
-  active = false; if(timer){ clearInterval(timer); timer = null; }
-  closePc();
+  active = false;
+  if(es){ try{es.close();}catch(e){} es = null; }
   document.getElementById('actBtn').className = 'green';
   document.getElementById('stopBtn').className = 'red hide';
   setSt('Standby', 'status');
 }
 function setSt(t, c){ var el = document.getElementById('st'); el.innerText = t; el.className = c; }
-function poll(){
-  if(!active) return;
-  req('/api/pa-announcement/receiver/poll', 'POST', {deviceName: 'Old Mobile (Ahuja)'}, function(st, d){
-    if(st === 401){ doLogout(); return; }
-    if(!d || !d.session || !d.session.active){
-      if(curSid){ closePc(); setSt('Receiver Active - Waiting...', 'status ok'); }
-      return;
-    }
-    var s = d.session;
-    if(curSid !== s.sessionId){
-      closePc(); curSid = s.sessionId;
-      setSt('LIVE: ' + (s.broadcasterName || 'Admin'), 'status live');
-      var RTCPeer = window.RTCPeerConnection || window.webkitRTCPeerConnection;
-      pc = new RTCPeer({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-      pc.ontrack = function(ev){
-        var a = document.getElementById('aud');
-        a.srcObject = ev.streams[0];
-        try{ a.play(); }catch(e){}
-      };
-      pc.onicecandidate = function(ev){
-        if(ev.candidate && curSid){
-          req('/api/pa-announcement/receiver/candidate', 'POST', {sessionId: curSid, candidate: ev.candidate}, function(){});
-        }
-      };
-      pc.setRemoteDescription(new RTCSessionDescription(s.offer)).then(function(){
-        return pc.createAnswer();
-      }).then(function(ans){
-        return pc.setLocalDescription(ans);
-      }).then(function(){
-        req('/api/pa-announcement/receiver/answer', 'POST', {sessionId: curSid, answer: pc.localDescription}, function(){});
-      });
-    }
-    if(pc && s.offerCandidates){
-      while(candIdx < s.offerCandidates.length){
-        try{ pc.addIceCandidate(new RTCIceCandidate(s.offerCandidates[candIdx++])); }catch(e){ candIdx++; }
-      }
-    }
-  });
-}
 </script>
 </body>
 </html>`;

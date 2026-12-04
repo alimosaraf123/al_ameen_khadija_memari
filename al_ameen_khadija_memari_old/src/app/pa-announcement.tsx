@@ -181,22 +181,51 @@ export default function PaAnnouncementPage() {
       });
       streamRef.current = stream;
 
-      // Mic level meter
-      try {
-        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
-        const ctx = new Ctx();
-        const src = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        meterTimerRef.current = setInterval(() => {
-          analyser.getByteFrequencyData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) sum += data[i];
-          setMicLevel(Math.min(100, Math.round((sum / data.length) * 1.8)));
-        }, 100);
-      } catch {}
+      // Mic level meter + Live PCM16 Relay to /api/pa-announcement/audio
+      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      const ctx = new Ctx({ sampleRate: 16000 });
+      audioCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      meterTimerRef.current = setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        setMicLevel(Math.min(100, Math.round((sum / data.length) * 1.8)));
+      }, 100);
+
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      proc.onaudioprocess = (ev: any) => {
+        if (!streamRef.current) return;
+        const track = streamRef.current.getAudioTracks()[0];
+        if (!track || !track.enabled) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        const buf = new ArrayBuffer(input.length * 2);
+        const view = new DataView(buf);
+        for (let i = 0; i < input.length; i++) {
+          const s = Math.max(-1, Math.min(1, input[i]));
+          view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const b64 = btoa(bin);
+        void api('/api/pa-announcement/audio', {
+          method: 'POST',
+          body: JSON.stringify({ pcm16: b64, sampleRate: ctx.sampleRate || 16000 }),
+        }).catch(() => {});
+      };
+      setBroadcastState('live');
+      setElapsedSec(0);
+      liveTimerRef.current = setInterval(() => {
+        setElapsedSec(prev => prev + 1);
+      }, 1000);
+      return;
 
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       pcRef.current = pc;
