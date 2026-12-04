@@ -555,6 +555,106 @@ router.get('/logs', auth, staffRoles, asyncHandler(async (req, res) => {
   res.json({ success: true, calls: q.rows });
 }));
 
+const studentDatePermSchemaReady = pool.query(`
+  CREATE TABLE IF NOT EXISTS student_calling_date_permissions (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL UNIQUE REFERENCES students(id) ON DELETE CASCADE,
+    allowed_date DATE NOT NULL,
+    allowed_talk_time INTEGER NOT NULL DEFAULT 8,
+    start_time TIME NOT NULL DEFAULT '04:00:00',
+    end_time TIME NOT NULL DEFAULT '23:55:00',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`).catch((e) => console.warn('student_calling_date_permissions init:', e.message));
+
+router.get('/student-date-permissions', auth, staffRoles, asyncHandler(async (req, res) => {
+  await studentDatePermSchemaReady;
+  const className = String(req.query.class_name || '').trim();
+  const gender = String(req.query.gender || '').trim();
+  const params = [];
+  const where = ['s.is_active = TRUE'];
+  if (className) {
+    params.push(className);
+    where.push(`s.class_name = $${params.length}`);
+  }
+  if (gender) {
+    params.push(gender);
+    where.push(`COALESCE(s.gender, 'Female') = $${params.length}`);
+  }
+  const q = await pool.query(`
+    SELECT
+      s.id,
+      s.registration_no,
+      s.student_name,
+      s.class_name,
+      s.gender,
+      to_char(p.allowed_date, 'YYYY-MM-DD') AS allowed_date,
+      p.allowed_talk_time,
+      to_char(p.start_time, 'HH24:MI') AS start_time,
+      to_char(p.end_time, 'HH24:MI') AS end_time
+    FROM students s
+    LEFT JOIN student_calling_date_permissions p ON p.student_id = s.id
+    WHERE ${where.join(' AND ')}
+    ORDER BY s.registration_no ASC, s.student_name ASC
+  `, params);
+  res.json({ success: true, students: q.rows });
+}));
+
+router.post('/student-date-permissions', auth, staffRoles, asyncHandler(async (req, res) => {
+  await studentDatePermSchemaReady;
+  const { student_ids, allowed_date, allowed_talk_time, start_time, end_time, clear } = req.body || {};
+  const ids = Array.isArray(student_ids)
+    ? student_ids.map(n => parseInt(n, 10)).filter(n => Number.isInteger(n) && n > 0)
+    : [];
+  if (!ids.length) {
+    return res.status(400).json({ success: false, message: 'Select at least one student.' });
+  }
+  if (clear) {
+    await pool.query(`DELETE FROM student_calling_date_permissions WHERE student_id = ANY($1::int[])`, [ids]);
+    return res.json({ success: true, cleared: ids.length });
+  }
+  if (!allowed_date || !/^\d{4}-\d{2}-\d{2}$/.test(String(allowed_date))) {
+    return res.status(400).json({ success: false, message: 'Valid allowed_date (YYYY-MM-DD) is required.' });
+  }
+  const talkTime = Math.max(1, parseInt(allowed_talk_time, 10) || 8);
+  const sTime = /^\d{2}:\d{2}/.test(String(start_time || '')) ? String(start_time).slice(0, 5) : '04:00';
+  const eTime = /^\d{2}:\d{2}/.test(String(end_time || '')) ? String(end_time).slice(0, 5) : '23:55';
+
+  await pool.query(`
+    INSERT INTO student_calling_date_permissions (student_id, allowed_date, allowed_talk_time, start_time, end_time, updated_at)
+    SELECT UNNEST($1::int[]), $2::date, $3::int, $4::time, $5::time, NOW()
+    ON CONFLICT (student_id) DO UPDATE SET
+      allowed_date = EXCLUDED.allowed_date,
+      allowed_talk_time = EXCLUDED.allowed_talk_time,
+      start_time = EXCLUDED.start_time,
+      end_time = EXCLUDED.end_time,
+      updated_at = NOW()
+  `, [ids, allowed_date, talkTime, sTime, eTime]);
+
+  res.json({ success: true, updated: ids.length });
+}));
+
+const scheduleStudentsColumnReady = pool.query(
+  `ALTER TABLE calling_schedules ADD COLUMN IF NOT EXISTS allowed_student_ids JSONB;`
+).catch((e) => console.warn('calling_schedules allowed_student_ids init:', e.message));
+
+router.put('/:id/students', auth, staffRoles, asyncHandler(async (req, res) => {
+  await scheduleStudentsColumnReady;
+  const { id } = req.params;
+  const { student_ids } = req.body || {};
+  const ids = Array.isArray(student_ids)
+    ? student_ids.map(n => parseInt(n, 10)).filter(n => Number.isInteger(n) && n > 0)
+    : null;
+  const result = await pool.query(
+    `UPDATE calling_schedules SET allowed_student_ids = $1::jsonb, updated_at = NOW() WHERE id = $2 RETURNING id, allowed_student_ids`,
+    [ids ? JSON.stringify(ids) : null, id]
+  );
+  if (!result.rowCount) {
+    return res.status(404).json({ success: false, message: 'Schedule not found' });
+  }
+  res.json({ success: true, schedule: result.rows[0] });
+}));
+
 router.getBoothSettings = getBoothSettings;
 router.isIncomingCallsEnabled = isIncomingCallsEnabled;
 router.isCallRecordingEnabled = isCallRecordingEnabled;
