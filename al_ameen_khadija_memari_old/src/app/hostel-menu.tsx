@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import AcademyHeader from '../components/AcademyHeader';
 import { getUser } from '../lib/auth';
 
-const items: [string, string][] = [['Rooms','/rooms'],['Teacher Room Assignment','/room-assignments'],['Calling Schedule','/calling-schedule'],['Daily Student Attendance','/daily-attendance'],['Evening Room Attendance','/attendance'],['Student Behaviour','/behavior'],['Student Illness','/illness'],['Room Problem','/problems'],['Stock','/dining-stock'],['Asset Register','/asset-register']];
+const items: [string, string][] = [['Rooms','/rooms'],['Teacher Room Assignment','/room-assignments'],['Calling Schedule','/calling-schedule'],['PA Announcement (Ahuja)','/pa-announcement'],['Daily Student Attendance','/daily-attendance'],['Evening Room Attendance','/attendance'],['Student Behaviour','/behavior'],['Student Illness','/illness'],['Room Problem','/problems'],['Stock','/dining-stock'],['Asset Register','/asset-register']];
 export default function HostelMenu(){
   const [role, setRole] = useState<string>('');
   useEffect(() => { getUser().then((u: any) => setRole(String(u?.role || ''))).catch(() => {}); }, []);

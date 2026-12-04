@@ -139,6 +139,7 @@ const menuPermission: Record<string, string | string[]> = {
   '/board-results': ['published_results', 'marks'],
   '/routines': 'routines',
   '/display-control': 'routines',
+  '/pa-announcement': 'routines',
   '/notices': 'notices',
   '/library': 'library_panel',
   '/illness': 'illness',
@@ -342,6 +343,7 @@ export default function Dashboard() {
     ['Asset Register', '/asset-register'],
     ['Activity Audit Log', '/audit-log'],
     ['Projector Display Control', '/display-control'],
+    ['PA Announcement (Ahuja)', '/pa-announcement'],
     ...(userRole === 'super_admin' ? [['System Administration', '/system-admin'] as [string, string]] : []),
   ];
 
@@ -1475,6 +1477,7 @@ export default function Dashboard() {
                 ['Rooms', '/rooms'],
                 ['Teacher Room Assignment', '/room-assignments'],
                 ['Calling Schedule', '/calling-schedule'],
+                ['PA Announcement (Ahuja)', '/pa-announcement'],
                 ['Evening Room Attendance', '/attendance'],
                 ['Dining Stock Inventory', '/dining-stock'],
                 ['Asset Register', '/asset-register'],
@@ -1655,6 +1658,7 @@ export default function Dashboard() {
                       ['Rooms List', '/rooms'],
                       ['Teacher Room Assignment', '/room-assignments'],
                       ['Calling Schedule', '/calling-schedule'],
+                ['PA Announcement (Ahuja)', '/pa-announcement'],
                       ['Evening Room Attendance', '/attendance'],
                       ['Dining Stock Inventory', '/dining-stock'],
                       ['Asset Register', '/asset-register'],
