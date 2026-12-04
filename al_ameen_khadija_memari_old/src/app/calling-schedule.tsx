@@ -2534,7 +2534,7 @@ export default function CallingScheduleScreen() {
             <View style={{ backgroundColor: '#fff', borderRadius: 14, width: '100%', maxWidth: 640, maxHeight: '90%', padding: 18 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>
-                  ✅ Weekly Call Permission ({dpClass} - {dpGender})
+                  ✅ Schedule Call Permission ({dpClass} - {dpGender})
                 </Text>
                 <TouchableOpacity onPress={() => setDpVisible(false)} style={{ padding: 6 }}>
                   <Text style={{ fontSize: 18, fontWeight: '800', color: '#64748b' }}>✕</Text>
@@ -2620,7 +2620,7 @@ export default function CallingScheduleScreen() {
                   style={{ backgroundColor: '#1d4ed8', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 }}
                 >
                   <Text style={{ color: '#fff', fontWeight: '700' }}>
-                    {dpSaving ? 'Saving...' : 'Save Weekly Permissions'}
+                    {dpSaving ? 'Saving...' : 'Save Student Permissions'}
                   </Text>
                 </TouchableOpacity>
               </View>
