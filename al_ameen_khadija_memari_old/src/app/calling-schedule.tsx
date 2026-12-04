@@ -163,6 +163,57 @@ export default function CallingScheduleScreen() {
   // Call Logs State
   const [callLogs, setCallLogs] = useState<CallLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
+
+  const [dpScheduleId, setDpScheduleId] = useState<number | null>(null);
+  const [dpVisible, setDpVisible] = useState(false);
+  const [dpClass, setDpClass] = useState('IX');
+  const [dpGender, setDpGender] = useState('Female');
+  const [dpStudents, setDpStudents] = useState<any[]>([]);
+  const [dpSelectedIds, setDpSelectedIds] = useState<number[]>([]);
+  const [dpLoading, setDpLoading] = useState(false);
+  const [dpSaving, setDpSaving] = useState(false);
+
+  const openScheduleStudentsModal = async (sched: any) => {
+    setDpScheduleId(sched.id);
+    setDpClass(sched.class_name || 'IX');
+    setDpGender(sched.gender || 'Female');
+    setDpVisible(true);
+    setDpLoading(true);
+    try {
+      const q = new URLSearchParams({ class_name: sched.class_name || '', gender: sched.gender || 'Female' });
+      const res = await api(`/api/calling-schedules/student-date-permissions?${q.toString()}`);
+      const list = res?.students || [];
+      setDpStudents(list);
+      if (Array.isArray(sched.allowed_student_ids)) {
+        setDpSelectedIds(sched.allowed_student_ids);
+      } else {
+        setDpSelectedIds(list.map((s: any) => s.id));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Failed to load students');
+    } finally {
+      setDpLoading(false);
+    }
+  };
+
+  const saveScheduleStudents = async () => {
+    if (!dpScheduleId) return;
+    setDpSaving(true);
+    try {
+      await api(`/api/calling-schedules/${dpScheduleId}/students`, {
+        method: 'PUT',
+        body: JSON.stringify({ student_ids: dpSelectedIds }),
+      });
+      setDpVisible(false);
+      fetchSchedules();
+      if (Platform.OS === 'web') window.alert(`Weekly call permission saved for ${dpSelectedIds.length} students!`);
+      else Alert.alert('Success', `Weekly call permission saved for ${dpSelectedIds.length} students!`);
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not save');
+    } finally {
+      setDpSaving(false);
+    }
+  };
   const [logsFromDate, setLogsFromDate] = useState('');
   const [logsToDate, setLogsToDate] = useState('');
   const [logGlobalSearch, setLogGlobalSearch] = useState('');
@@ -734,8 +785,9 @@ export default function CallingScheduleScreen() {
       if (res && res.success) {
         setShowScheduleModal(false);
         fetchSchedules();
-        if (Platform.OS === 'web') window.alert('Calling schedule saved successfully!');
-        else Alert.alert('Success', 'Calling schedule saved successfully!');
+        if (res.schedule?.id) {
+          void openScheduleStudentsModal(res.schedule);
+        }
       } else {
         const msg = res?.message || 'Failed to save schedule';
         if (Platform.OS === 'web') window.alert(msg);
@@ -2464,6 +2516,98 @@ export default function CallingScheduleScreen() {
                   </TouchableOpacity>
                 </View>
               </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Schedule Student Weekly Permission Checklist Modal */}
+        <Modal visible={dpVisible} transparent animationType="slide" onRequestClose={() => setDpVisible(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+            <View style={{ backgroundColor: '#fff', borderRadius: 14, width: '100%', maxWidth: 640, maxHeight: '90%', padding: 18 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>
+                  ✅ Weekly Call Permission ({dpClass} - {dpGender})
+                </Text>
+                <TouchableOpacity onPress={() => setDpVisible(false)} style={{ padding: 6 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '800', color: '#64748b' }}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={{ fontSize: 13, color: '#475569', marginBottom: 10 }}>
+                যাদের পাশে টিক (✓) দেওয়া থাকবে শুধু তারাই এই শিডিউলে কল করার পারমিশন পাবে; যাদের টিক থাকবে না তারা পাবে না।
+              </Text>
+
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <Text style={{ fontWeight: '700', color: '#334155' }}>
+                  Selected: {dpSelectedIds.length} / {dpStudents.length}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <TouchableOpacity onPress={() => setDpSelectedIds(dpStudents.map(s => s.id))}>
+                    <Text style={{ color: '#2563eb', fontWeight: '700', fontSize: 13 }}>Select All</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setDpSelectedIds([])}>
+                    <Text style={{ color: '#64748b', fontWeight: '700', fontSize: 13 }}>Unselect All</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {dpLoading ? (
+                <ActivityIndicator size="small" color="#1d4ed8" style={{ marginVertical: 24 }} />
+              ) : (
+                <View style={{ maxHeight: 340, borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 8, padding: 6 }}>
+                  <ScrollView nestedScrollEnabled>
+                    {dpStudents.map(st => {
+                      const checked = dpSelectedIds.includes(st.id);
+                      return (
+                        <TouchableOpacity
+                          key={st.id}
+                          onPress={() =>
+                            setDpSelectedIds(prev =>
+                              prev.includes(st.id) ? prev.filter(x => x !== st.id) : [...prev, st.id]
+                            )
+                          }
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingVertical: 9,
+                            paddingHorizontal: 10,
+                            borderBottomWidth: 1,
+                            borderBottomColor: '#f1f5f9',
+                            backgroundColor: checked ? '#eff6ff' : '#fff',
+                          }}
+                        >
+                          <Text style={{ fontWeight: '700', color: '#0f172a', fontSize: 13 }}>
+                            {checked ? '☑' : '☐'} {st.registration_no} — {st.student_name}
+                          </Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: checked ? '#16a34a' : '#dc2626' }}>
+                            {checked ? 'Allowed' : 'Blocked'}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              )}
+
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14, justifyContent: 'flex-end' }}>
+                <TouchableOpacity
+                  disabled={dpSaving}
+                  onPress={() => setDpVisible(false)}
+                  style={{ backgroundColor: '#e2e8f0', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8 }}
+                >
+                  <Text style={{ color: '#1e293b', fontWeight: '700' }}>Close</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={dpSaving}
+                  onPress={() => void saveScheduleStudents()}
+                  style={{ backgroundColor: '#1d4ed8', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 }}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                    {dpSaving ? 'Saving...' : 'Save Weekly Permissions'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </Modal>
