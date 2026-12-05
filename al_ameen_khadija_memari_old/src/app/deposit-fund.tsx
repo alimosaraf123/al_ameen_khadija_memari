@@ -151,6 +151,26 @@ export default function DepositFund() {
     api('/api/guardians/admin/deposit-fund-report').then(setDashboard).catch(() => {});
   }, []);
 
+  const deleteDueItem = async (item: any) => {
+    if (userRole !== 'super_admin' || !selectedStudent?.id) return;
+    const label = `Due: ${item.due_title || 'SDF Due'} ₹${Number(item.amount || 0).toFixed(2)}`;
+    const confirmed = Platform.OS === 'web'
+      ? window.confirm(`Delete this SDF due permanently?\n${label}`)
+      : await new Promise<boolean>(resolve => Alert.alert('Delete SDF due', `Delete permanently?\n${label}`, [{text: 'Cancel', style: 'cancel', onPress: () => resolve(false)}, {text: 'Delete', style: 'destructive', onPress: () => resolve(true)}]));
+    if (!confirmed) return;
+    try {
+      await api(`/api/dues/${item.id}`, {method: 'DELETE'});
+      const refreshed = await api(`/api/guardians/admin/student/${selectedStudent.id}/deposit-fund`);
+      setFundData(refreshed);
+      if (statement) await searchStatement();
+      if (Platform.OS === 'web') window.alert('SDF due entry deleted.');
+      else Alert.alert('Deleted', 'SDF due entry deleted.');
+    } catch (e: any) {
+      if (Platform.OS === 'web') window.alert(`Delete failed\n${e.message}`);
+      else Alert.alert('Delete failed', e.message);
+    }
+  };
+
   const deleteTransaction = async (item: any) => {
     if (userRole !== 'super_admin' || !selectedStudent?.id) return;
     const label = `${item.transaction_type === 'deposit' ? 'Advance/Deposit' : 'Withdrawal'} ₹${Number(item.amount || 0).toFixed(2)} on ${String(item.transaction_date || '').slice(0, 10)}`;
@@ -1066,6 +1086,7 @@ export default function DepositFund() {
                 </View>
                 <Text style={styles.transactionDetails}>{item.due_title || 'SDF Due'}{item.session_name ? ` · Session ${item.session_name}` : ''}</Text>
                 <Text style={styles.transactionMeta}>Due date: {item.due_date ? String(item.due_date).slice(0, 10) : '-'}</Text>
+                {userRole === 'super_admin' && <TouchableOpacity onPress={() => void deleteDueItem(item)} style={styles.deleteTransactionButton}><Text style={styles.deleteTransactionText}>Delete Transaction</Text></TouchableOpacity>}
               </View>
             ) : (
               <View key={`transaction-${item.id}`} style={styles.transactionCard}>
