@@ -1267,6 +1267,13 @@ export default function DisplayControl() {
             />
           </View>
         )}
+        <Text style={[s.label, { marginTop: 8 }]}>Class & Date Heading (যেমন: Class XI · Date: 06-12-2026)</Text>
+        <TextInput
+          style={s.input}
+          value={settings.seating_title || ''}
+          onChangeText={v => update('seating_title', v)}
+          placeholder="Class & Date (e.g. Class XI · Date: 06-12-2026)"
+        />
         <TouchableOpacity
           disabled={busy}
           onPress={() => void uploadSeatingExcel()}
