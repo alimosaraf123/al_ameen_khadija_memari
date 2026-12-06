@@ -684,33 +684,6 @@ export default function DisplayControl() {
         <View style={[s.mode, s.active]}>
           <Text style={[s.modeText, s.activeText]}>✓ All groups (rotate)</Text>
         </View>
-
-        <View style={s.dashCard}>
-          <View style={s.dashCardHeader}>
-            <Text style={s.dashCardTitle}>5. Seating Arrangement</Text>
-            <TouchableOpacity onPress={() => changeMode('seating_arrangement')} style={s.dashActionBtn}>
-              <Text style={s.dashActionBtnText}>Configure Seating →</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={s.dashRow}>
-            <Text style={s.dashItemLabel}>Display Status:</Text>
-            <View style={s.dashStatusGroup}>
-              <Text style={s.dashTimeText}>
-                {settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off'
-                  ? `${settings.seating_start_time} - ${settings.seating_end_time}`
-                  : 'Disabled'}
-              </Text>
-              <View style={[s.badge, settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off' ? s.badgeOn : s.badgeOff]}>
-                <Text style={s.badgeText}>
-                  {settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off' ? 'ON' : 'OFF'}
-                </Text>
-              </View>
-            </View>
-          </View>
-          <Text style={s.help}>
-            Rooms Loaded: {Array.isArray(settings.seating_rooms) ? settings.seating_rooms.length : 0}
-          </Text>
-        </View>
       </View>
       <Text style={s.help}>
         নিচে যেসব রুটিন On করা থাকবে, সেগুলো প্রজেক্টরে পর্যায়ক্রমে ৫ সেকেন্ড অন্তর অন্তর রোটেট করবে।
