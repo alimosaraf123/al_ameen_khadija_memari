@@ -6,7 +6,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const router = express.Router();
 const MODES = new Set(['display', 'auto', 'routine', 'notice', 'result', 'weekly_exam']);
 const GROUPS = new Set(['all', 'v_x', 'xi_xii', 'coaching']);
-const DEFAULTS = { mode: 'auto', routine_group: 'all', class_end_time: '15:00', coaching_start_time: '18:00', coaching_end_time: '21:15', v_x_start_time: '10:00', v_x_end_time: '15:00', xi_xii_start_time: '06:00', xi_xii_end_time: '13:00', weekly_start_time: '06:00', weekly_end_time: '13:00', weekly_test_date: null, result_start_time: '06:00', result_end_time: '13:00', result_type: 'terminal', result_exam_id: null, weekly_result_batch_id: null, notice_ids: [], display_notices: [], weekly_exam_items: [] };
+const DEFAULTS = { mode: 'auto', routine_group: 'all', class_end_time: '15:00', coaching_start_time: '18:00', coaching_end_time: '21:15', v_x_start_time: '10:00', v_x_end_time: '15:00', xi_xii_start_time: '06:00', xi_xii_end_time: '13:00', weekly_start_time: '06:00', weekly_end_time: '13:00', weekly_test_date: null, result_start_time: '06:00', result_end_time: '13:00', result_type: 'terminal', result_exam_id: null, weekly_result_batch_id: null, notice_ids: [], display_notices: [], weekly_exam_items: [], seating_start_time: 'off', seating_end_time: 'off', seating_title: '', seating_rooms: [] };
 
 const ready = pool.query(`
   CREATE TABLE IF NOT EXISTS display_board_settings (
@@ -32,7 +32,7 @@ const ready = pool.query(`
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_by INTEGER NULL
   )
-`).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_exam_items JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS notice_ids JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS display_notices JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS coaching_start_time TEXT NOT NULL DEFAULT '18:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS coaching_end_time TEXT NOT NULL DEFAULT '21:15'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS v_x_start_time TEXT NOT NULL DEFAULT '10:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS v_x_end_time TEXT NOT NULL DEFAULT '15:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS xi_xii_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS xi_xii_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_test_date TEXT NULL`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_type TEXT NOT NULL DEFAULT 'terminal'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_result_batch_id INTEGER NULL`)).then(() => pool.query(`
+`).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_exam_items JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS notice_ids JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS display_notices JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS coaching_start_time TEXT NOT NULL DEFAULT '18:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS coaching_end_time TEXT NOT NULL DEFAULT '21:15'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS v_x_start_time TEXT NOT NULL DEFAULT '10:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS v_x_end_time TEXT NOT NULL DEFAULT '15:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS xi_xii_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS xi_xii_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_test_date TEXT NULL`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_type TEXT NOT NULL DEFAULT 'terminal'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_result_batch_id INTEGER NULL`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_start_time TEXT NOT NULL DEFAULT 'off'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_end_time TEXT NOT NULL DEFAULT 'off'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_rooms JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_title TEXT NOT NULL DEFAULT ''`)).then(() => pool.query(`
   INSERT INTO display_board_settings (id, mode, routine_group, class_end_time)
   VALUES (1, 'auto', 'all', '15:00') ON CONFLICT (id) DO NOTHING
 `));
@@ -44,7 +44,7 @@ const istTime = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata
 
 async function settings() {
   await ready;
-  const row = (await pool.query('SELECT mode,routine_group,class_end_time,coaching_start_time,coaching_end_time,v_x_start_time,v_x_end_time,xi_xii_start_time,xi_xii_end_time,weekly_start_time,weekly_end_time,weekly_test_date,result_start_time,result_end_time,result_type,result_exam_id,weekly_result_batch_id,notice_ids,display_notices,weekly_exam_items,updated_at FROM display_board_settings WHERE id=1')).rows[0];
+  const row = (await pool.query('SELECT mode,routine_group,class_end_time,coaching_start_time,coaching_end_time,v_x_start_time,v_x_end_time,xi_xii_start_time,xi_xii_end_time,weekly_start_time,weekly_end_time,weekly_test_date,result_start_time,result_end_time,result_type,result_exam_id,weekly_result_batch_id,notice_ids,display_notices,weekly_exam_items,seating_start_time,seating_end_time,seating_title,seating_rooms,updated_at FROM display_board_settings WHERE id=1')).rows[0];
   return { ...DEFAULTS, ...(row || {}) };
 }
 
@@ -148,6 +148,9 @@ router.get('/public', asyncHandler(async (req, res) => {
       const item = config.result_type === 'weekly' ? await weeklyResult(config.weekly_result_batch_id) : await result(config.result_exam_id);
       if (item) playlist.push({ mode: 'result', result: item });
     }
+    if (isTimingActive(config.seating_start_time, config.seating_end_time) && Array.isArray(config.seating_rooms) && config.seating_rooms.length) {
+      playlist.push({ mode: 'seating_arrangement', seating_title: config.seating_title || '', seating_rooms: config.seating_rooms });
+    }
   }
 
   const configPayload = {
@@ -164,6 +167,8 @@ router.get('/public', asyncHandler(async (req, res) => {
     weekly_test_date: config.weekly_test_date || null,
     result_start_time: config.result_start_time,
     result_end_time: config.result_end_time,
+    seating_start_time: config.seating_start_time,
+    seating_end_time: config.seating_end_time,
   };
 
   if (isAutoOrDisplay && playlist.length >= 1) {
@@ -262,6 +267,9 @@ router.put('/control', auth, allow('super_admin', 'admin'), asyncHandler(async (
   const [xiStart, xiEnd] = normRange(body.xi_xii_start_time, body.xi_xii_end_time, '06:00', '13:00');
   const [weeklyStart, weeklyEnd] = normRange(body.weekly_start_time, body.weekly_end_time, '06:00', '13:00');
   const [resultStart, resultEnd] = normRange(body.result_start_time, body.result_end_time, '06:00', '13:00');
+  const [seatingStart, seatingEnd] = normRange(body.seating_start_time, body.seating_end_time, '06:00', '13:00');
+  const seatingTitle = String(body.seating_title || '').trim();
+  const seatingRooms = Array.isArray(body.seating_rooms) ? body.seating_rooms : [];
   const resultType = body.result_type === 'weekly' ? 'weekly' : 'terminal';
   const resultId = body.result_exam_id === null || body.result_exam_id === '' ? null : Number(body.result_exam_id);
   const weeklyResultBatchId = body.weekly_result_batch_id === null || body.weekly_result_batch_id === '' ? null : Number(body.weekly_result_batch_id);
@@ -303,9 +311,71 @@ router.put('/control', auth, allow('super_admin', 'admin'), asyncHandler(async (
   }
 
   console.log('[PUT /control] Updating DB with:', { mode, group, vxStart, vxEnd, xiStart, xiEnd, coachingStart, coachingEnd, weeklyTestDate });
-  await pool.query(`UPDATE display_board_settings SET mode=$1,routine_group=$2,class_end_time=$3,coaching_start_time=$4,coaching_end_time=$5,v_x_start_time=$6,v_x_end_time=$7,xi_xii_start_time=$8,xi_xii_end_time=$9,weekly_start_time=$10,weekly_end_time=$11,weekly_test_date=$12,result_start_time=$13,result_end_time=$14,result_type=$15,result_exam_id=$16,weekly_result_batch_id=$17,notice_ids=$18::jsonb,display_notices=$19::jsonb,weekly_exam_items=$20::jsonb,updated_at=NOW(),updated_by=$21 WHERE id=1`, [mode, group, endTime, coachingStart, coachingEnd, vxStart, vxEnd, xiStart, xiEnd, weeklyStart, weeklyEnd, weeklyTestDate, resultStart, resultEnd, resultType, resultId, weeklyResultBatchId, JSON.stringify(noticeIds), JSON.stringify(displayNotices), JSON.stringify(weeklyItems), req.user.userId]);
+  await pool.query(`UPDATE display_board_settings SET mode=$1,routine_group=$2,class_end_time=$3,coaching_start_time=$4,coaching_end_time=$5,v_x_start_time=$6,v_x_end_time=$7,xi_xii_start_time=$8,xi_xii_end_time=$9,weekly_start_time=$10,weekly_end_time=$11,weekly_test_date=$12,result_start_time=$13,result_end_time=$14,result_type=$15,result_exam_id=$16,weekly_result_batch_id=$17,notice_ids=$18::jsonb,display_notices=$19::jsonb,weekly_exam_items=$20::jsonb,seating_start_time=$21,seating_end_time=$22,seating_title=$23,seating_rooms=$24::jsonb,updated_at=NOW(),updated_by=$25 WHERE id=1`, [mode, group, endTime, coachingStart, coachingEnd, vxStart, vxEnd, xiStart, xiEnd, weeklyStart, weeklyEnd, weeklyTestDate, resultStart, resultEnd, resultType, resultId, weeklyResultBatchId, JSON.stringify(noticeIds), JSON.stringify(displayNotices), JSON.stringify(weeklyItems), seatingStart, seatingEnd, seatingTitle, JSON.stringify(seatingRooms), req.user.userId]);
   console.log('[PUT /control] DB updated successfully');
   res.json({ success: true, settings: await settings() });
+}));
+
+const multer = require('multer');
+const XLSX = require('xlsx');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+router.post('/parse-seating-excel', auth, allow('super_admin', 'admin', 'teacher', 'office', 'staff'), upload.single('file'), asyncHandler(async (req, res) => {
+  if (!req.file || !req.file.buffer) {
+    return res.status(400).json({ success: false, message: 'Excel/CSV file is required.' });
+  }
+  const wb = XLSX.read(req.file.buffer, { type: 'buffer' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+  let regCol = -1, nameCol = -1, roomCol = -1, startRow = 0;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const r = rows[i].map(c => String(c || '').trim().toLowerCase());
+    const rc = r.findIndex(c => c === 'reg.' || c === 'reg' || c.includes('reg'));
+    const nc = r.findIndex(c => c === 'name' || c.includes('student name'));
+    const rmc = r.findIndex(c => c === 'room' || c.includes('room'));
+    if (rc !== -1 && nc !== -1 && rmc !== -1) {
+      regCol = rc; nameCol = nc; roomCol = rmc; startRow = i + 1;
+      break;
+    }
+  }
+  if (regCol === -1 || nameCol === -1 || roomCol === -1) {
+    return res.status(400).json({ success: false, message: 'Could not find Reg., Name, and ROOM columns in Excel.' });
+  }
+
+  const roomMap = new Map();
+  for (let i = startRow; i < rows.length; i++) {
+    const r = rows[i];
+    const reg = String(r[regCol] ?? '').trim();
+    const name = String(r[nameCol] ?? '').trim();
+    const room = String(r[roomCol] ?? '').trim();
+    if (!reg || !name || !room) continue;
+    if (/tc/i.test(room) || /school/i.test(room)) continue;
+    if (!roomMap.has(room)) roomMap.set(room, []);
+    roomMap.get(room).push({ reg, name });
+  }
+
+  const rooms = Array.from(roomMap.entries()).map(([room, list]) => {
+    list.sort((a, b) => a.reg.localeCompare(b.reg, undefined, { numeric: true }));
+    return {
+      room,
+      students: list.map((st, idx) => ({ sl: idx + 1, reg: st.reg, name: st.name })),
+    };
+  });
+
+  const titleParts = [];
+  for (let i = 0; i < Math.max(0, startRow - 1); i++) {
+    for (const c of rows[i]) {
+      const txt = String(c || '').trim();
+      if (txt) titleParts.push(txt);
+    }
+  }
+  const title = titleParts.join(' · ');
+
+  if (!rooms.length) {
+    return res.status(400).json({ success: false, message: 'No valid room entries found in Excel.' });
+  }
+  res.json({ success: true, title, rooms });
 }));
 
 module.exports = router;

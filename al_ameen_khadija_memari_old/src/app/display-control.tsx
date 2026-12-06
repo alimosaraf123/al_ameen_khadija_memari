@@ -14,7 +14,8 @@ import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import AcademyHeader from '../components/AcademyHeader';
 import DatePickerField from '../components/DatePickerField';
-import { api, imageUrl } from '../lib/api';
+import { api, getApiBase, imageUrl } from '../lib/api';
+import { getToken } from '../lib/auth';
 
 const MODES = [
   ['display', 'Display'],
@@ -22,6 +23,7 @@ const MODES = [
   ['notice', 'Notice'],
   ['weekly_exam', 'Weekly Test'],
   ['result', 'Result'],
+  ['seating_arrangement', 'Seating Arrangement'],
 ] as const;
 
 export interface WeeklyItem {
@@ -644,6 +646,33 @@ export default function DisplayControl() {
               : ''}
           </Text>
         </View>
+
+        <View style={s.dashCard}>
+          <View style={s.dashCardHeader}>
+            <Text style={s.dashCardTitle}>5. Seating Arrangement</Text>
+            <TouchableOpacity onPress={() => changeMode('seating_arrangement')} style={s.dashActionBtn}>
+              <Text style={s.dashActionBtnText}>Configure Seating →</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={s.dashRow}>
+            <Text style={s.dashItemLabel}>Display Status:</Text>
+            <View style={s.dashStatusGroup}>
+              <Text style={s.dashTimeText}>
+                {settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off'
+                  ? `${settings.seating_start_time} - ${settings.seating_end_time}`
+                  : 'Disabled'}
+              </Text>
+              <View style={[s.badge, settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off' ? s.badgeOn : s.badgeOff]}>
+                <Text style={s.badgeText}>
+                  {settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off' ? 'ON' : 'OFF'}
+                </Text>
+              </View>
+            </View>
+          </View>
+          <Text style={s.help}>
+            Rooms Loaded: {Array.isArray(settings.seating_rooms) ? settings.seating_rooms.length : 0}
+          </Text>
+        </View>
       </View>
     );
   };
@@ -654,6 +683,33 @@ export default function DisplayControl() {
       <View style={s.modeRow}>
         <View style={[s.mode, s.active]}>
           <Text style={[s.modeText, s.activeText]}>✓ All groups (rotate)</Text>
+        </View>
+
+        <View style={s.dashCard}>
+          <View style={s.dashCardHeader}>
+            <Text style={s.dashCardTitle}>5. Seating Arrangement</Text>
+            <TouchableOpacity onPress={() => changeMode('seating_arrangement')} style={s.dashActionBtn}>
+              <Text style={s.dashActionBtnText}>Configure Seating →</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={s.dashRow}>
+            <Text style={s.dashItemLabel}>Display Status:</Text>
+            <View style={s.dashStatusGroup}>
+              <Text style={s.dashTimeText}>
+                {settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off'
+                  ? `${settings.seating_start_time} - ${settings.seating_end_time}`
+                  : 'Disabled'}
+              </Text>
+              <View style={[s.badge, settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off' ? s.badgeOn : s.badgeOff]}>
+                <Text style={s.badgeText}>
+                  {settings.seating_start_time && settings.seating_start_time !== 'off' && settings.seating_end_time !== 'off' ? 'ON' : 'OFF'}
+                </Text>
+              </View>
+            </View>
+          </View>
+          <Text style={s.help}>
+            Rooms Loaded: {Array.isArray(settings.seating_rooms) ? settings.seating_rooms.length : 0}
+          </Text>
         </View>
       </View>
       <Text style={s.help}>
@@ -1124,6 +1180,118 @@ export default function DisplayControl() {
     );
   };
 
+  const uploadSeatingExcel = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-excel',
+          'text/csv',
+        ],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      setBusy(true);
+      const fd = new FormData();
+      if (Platform.OS === 'web' && (asset as any).file) {
+        fd.append('file', (asset as any).file);
+      } else {
+        fd.append('file', {
+          uri: asset.uri,
+          name: asset.name || 'seating.xlsx',
+          type: asset.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        } as any);
+      }
+      const token = await getToken();
+      const base = getApiBase().replace(/\/$/, '');
+      const resp = await fetch(`${base}/api/display-board/parse-seating-excel`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) {
+        throw new Error(json.message || 'Failed to parse Excel');
+      }
+      const next = {
+        ...settingsRef.current,
+        seating_title: json.title || '',
+        seating_rooms: json.rooms || [],
+        seating_start_time: settingsRef.current.seating_start_time === 'off' ? '06:00' : settingsRef.current.seating_start_time || '06:00',
+        seating_end_time: settingsRef.current.seating_end_time === 'off' ? '13:00' : settingsRef.current.seating_end_time || '13:00',
+      };
+      settingsRef.current = next;
+      setSettings(next);
+      await put(next);
+      const msg = `Loaded ${json.rooms.length} rooms (${json.rooms.reduce((n: number, r: any) => n + (r.students?.length || 0), 0)} students)!`;
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Seating Arrangement', msg);
+    } catch (e: any) {
+      const msg = e?.message || 'Could not upload Excel';
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Seating Arrangement', msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const renderSeatingArrangement = () => {
+    const isOff = settings.seating_start_time === 'off' || settings.seating_end_time === 'off';
+    const rooms = Array.isArray(settings.seating_rooms) ? settings.seating_rooms : [];
+    return (
+      <>
+        <View style={s.head}>
+          <Text style={s.label}>Seating Arrangement display timing</Text>
+          <TouchableOpacity
+            disabled={busy}
+            onPress={() => void toggleRoutine('seating_start_time', 'seating_end_time', 'Seating Arrangement')}
+            style={isOff ? s.off : s.on}
+          >
+            <Text style={s.white}>{isOff ? 'Off' : 'On'}</Text>
+          </TouchableOpacity>
+        </View>
+        {!isOff && (
+          <View style={s.row}>
+            <TextInput
+              style={[s.input, s.half]}
+              value={settings.seating_start_time || '06:00'}
+              onChangeText={v => update('seating_start_time', v)}
+              placeholder="06:00"
+            />
+            <TextInput
+              style={[s.input, s.half]}
+              value={settings.seating_end_time || '13:00'}
+              onChangeText={v => update('seating_end_time', v)}
+              placeholder="13:00"
+            />
+          </View>
+        )}
+        <TouchableOpacity
+          disabled={busy}
+          onPress={() => void uploadSeatingExcel()}
+          style={[s.save, { backgroundColor: '#0f766e', marginTop: 10 }]}
+        >
+          <Text style={s.white}>📤 Upload Seating Excel (.xlsx / .csv)</Text>
+        </TouchableOpacity>
+        {rooms.length > 0 && (
+          <View style={{ marginTop: 12, gap: 6 }}>
+            <Text style={s.label}>Loaded Rooms ({rooms.length}):</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {rooms.map((rm: any) => (
+                <View key={rm.room} style={{ backgroundColor: '#e0f2fe', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}>
+                  <Text style={{ fontWeight: '700', color: '#0369a1', fontSize: 12 }}>
+                    ROOM-{rm.room} ({rm.students?.length || 0})
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+      </>
+    );
+  };
+
   const renderResult = () => {
     const isOff = settings.result_start_time === 'off' || settings.result_end_time === 'off';
     return (
@@ -1311,6 +1479,7 @@ export default function DisplayControl() {
       {settings.mode === 'notice' && renderNotice()}
       {settings.mode === 'weekly_exam' && renderWeeklyExam()}
       {settings.mode === 'result' && renderResult()}
+      {settings.mode === 'seating_arrangement' && renderSeatingArrangement()}
 
       {settings.mode !== 'notice' && settings.mode !== 'display' && (
         <TouchableOpacity disabled={busy} onPress={() => void handleSave()} style={s.save}>

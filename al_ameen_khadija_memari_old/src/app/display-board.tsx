@@ -35,6 +35,7 @@ export default function DisplayBoard() {
       if (item.mode === 'routine') return <Routine routine={item.routine} date={data.date} group={item.group} tick={playlistIndex} />;
       if (item.mode === 'notice') return <Notice notice={item.notices?.[0]} count={items.length} index={playlistIndex} />;
       if (item.mode === 'weekly_exam') return <WeeklyExam items={item.weekly_exam_items || []} date={item.date || data.weekly_test_date || data.config?.weekly_test_date || data.date} />;
+      if (item.mode === 'seating_arrangement') return <SeatingArrangement rooms={item.seating_rooms || []} title={item.seating_title || ''} tick={playlistTick} />;
       if (item.mode === 'result') {
         const pages = Math.max(1, Math.ceil((item.result?.students?.length || 0) / 12));
         return <Result result={item.result} page={Math.floor(playlistTick / 5_000) % pages} />;
@@ -43,6 +44,7 @@ export default function DisplayBoard() {
     if (data.mode === 'routine') return <Routine routine={data.routine} routines={data.routines} date={data.date} group={data.config?.routine_group} tick={routineTick} />;
     if (data.mode === 'notice') return <Notice notice={(data.notices || [])[noticeIndex]} count={(data.notices || []).length} index={noticeIndex} />;
     if (data.mode === 'weekly_exam') return <WeeklyExam items={data.weekly_exam_items || []} date={data.weekly_test_date || data.config?.weekly_test_date || data.date} />;
+    if (data.mode === 'seating_arrangement') return <SeatingArrangement rooms={data.seating_rooms || []} title={data.seating_title || ''} tick={playlistTick} />;
     if (data.mode === 'result') return <Result result={data.result} page={resultPage} />;
     return <Text style={s.empty}>Display mode is not selected.</Text>;
   }, [data, noticeIndex, resultPage, routineTick, playlistTick]);
@@ -130,6 +132,50 @@ function formatExamDate(val?: string) {
     }
   } catch {}
   return String(val);
+}
+
+function SeatingArrangement({ rooms, title }: { rooms: any[]; title?: string; tick: number }) {
+  if (!rooms?.length) return <Text style={s.empty}>কোনো Seating Arrangement আপলোড করা নেই।</Text>;
+  const allStudents: { sl: number; reg: string; name: string; room: string }[] = [];
+  for (const rm of rooms) {
+    for (const st of rm.students || []) {
+      allStudents.push({ sl: 0, reg: String(st.reg || ''), name: String(st.name || ''), room: String(rm.room || '') });
+    }
+  }
+  allStudents.sort((a, b) => a.reg.localeCompare(b.reg, undefined, { numeric: true }));
+  allStudents.forEach((st, idx) => { st.sl = idx + 1; });
+
+  const numCols = 3;
+  const perCol = Math.max(1, Math.ceil(allStudents.length / numCols));
+  const columns = Array.from({ length: numCols }, (_, c) => allStudents.slice(c * perCol, (c + 1) * perCol)).filter(col => col.length > 0);
+
+  return (
+    <View style={s.card}>
+      <Text style={{ fontSize: 26, fontWeight: '900', color: '#facc15', textAlign: 'center', marginBottom: 10 }}>
+        Exam Seating Arrangement{title ? ` — ${title}` : ''} (Total: {allStudents.length})
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+        {columns.map((col, cIdx) => (
+          <View key={cIdx} style={{ flex: 1, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, overflow: 'hidden', backgroundColor: '#fff' }}>
+            <View style={{ flexDirection: 'row', backgroundColor: '#1e3a8a', paddingVertical: 5, paddingHorizontal: 6 }}>
+              <Text style={{ width: 28, fontSize: 13, fontWeight: '900', color: '#fff', textAlign: 'center' }}>Sl</Text>
+              <Text style={{ width: 62, fontSize: 13, fontWeight: '900', color: '#fff', textAlign: 'center' }}>Reg</Text>
+              <Text style={{ flex: 1, fontSize: 13, fontWeight: '900', color: '#fff' }}>Name</Text>
+              <Text style={{ width: 52, fontSize: 13, fontWeight: '900', color: '#fff', textAlign: 'center' }}>Room</Text>
+            </View>
+            {col.map((st, idx) => (
+              <View key={`${st.reg}-${idx}`} style={{ flexDirection: 'row', backgroundColor: idx % 2 === 0 ? '#fdf2f8' : '#fff', borderBottomWidth: 1, borderColor: '#e2e8f0', paddingVertical: 3, paddingHorizontal: 6 }}>
+                <Text style={{ width: 28, fontSize: 13, textAlign: 'center', fontWeight: '700', color: '#334155' }}>{st.sl}</Text>
+                <Text style={{ width: 62, fontSize: 13, textAlign: 'center', fontWeight: '900', color: '#0f172a' }}>{st.reg}</Text>
+                <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: '#0f172a' }} numberOfLines={1}>{st.name}</Text>
+                <Text style={{ width: 52, fontSize: 13, textAlign: 'center', fontWeight: '900', color: '#15803d' }}>{st.room}</Text>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 function WeeklyExam({ items, date }: any) {
