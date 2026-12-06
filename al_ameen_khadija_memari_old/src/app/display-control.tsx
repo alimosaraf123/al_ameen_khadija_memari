@@ -1229,13 +1229,21 @@ export default function DisplayControl() {
             <TextInput
               style={[s.input, s.half]}
               value={settings.seating_start_time || '06:00'}
-              onChangeText={v => update('seating_start_time', v)}
+              onChangeText={v => {
+                const n = { ...settingsRef.current, seating_start_time: v };
+                settingsRef.current = n;
+                setSettings(n);
+              }}
               placeholder="06:00"
             />
             <TextInput
               style={[s.input, s.half]}
               value={settings.seating_end_time || '13:00'}
-              onChangeText={v => update('seating_end_time', v)}
+              onChangeText={v => {
+                const n = { ...settingsRef.current, seating_end_time: v };
+                settingsRef.current = n;
+                setSettings(n);
+              }}
               placeholder="13:00"
             />
           </View>
@@ -1244,7 +1252,11 @@ export default function DisplayControl() {
         <TextInput
           style={s.input}
           value={settings.seating_title || ''}
-          onChangeText={v => update('seating_title', v)}
+          onChangeText={v => {
+            const n = { ...settingsRef.current, seating_title: v };
+            settingsRef.current = n;
+            setSettings(n);
+          }}
           placeholder="Class & Date (e.g. Class XI · Date: 06-12-2026)"
         />
         <TouchableOpacity
