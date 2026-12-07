@@ -57,8 +57,8 @@ async function removeStoredFile(fileUrl) {
 async function uploadDocumentFile(file, folder = 'al-ameen/student-documents') {
   if (file.mimetype.startsWith('image/')) {
     const compressed = await sharp(file.buffer, { failOn: 'error' }).rotate()
-      .resize({ width: 1800, height: 1800, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 82, effort: 4 }).toBuffer();
+      .resize({ width: 2600, height: 2600, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 92, effort: 4 }).toBuffer();
     return uploadBuffer(compressed, { folder, resourceType: 'image', format: 'webp' });
   }
   return uploadBuffer(file.buffer, {
