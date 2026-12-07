@@ -355,7 +355,7 @@ export default function DisplayControl() {
       ...current,
       [start]: isOff ? DEFAULTS[start] || '06:00' : 'off',
       [end]: isOff ? DEFAULTS[end] || '13:00' : 'off',
-      ...(start === 'result_start_time' ? { mode: 'display' } : {}),
+      ...(start === 'result_start_time' || start === 'seating_start_time' ? { mode: 'display' } : {}),
     };
     settingsRef.current = { ...next, mode: current.mode };
     setSettings({ ...next, mode: current.mode });
