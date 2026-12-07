@@ -134,4 +134,9 @@ app.listen(PORT,'0.0.0.0',()=>{
   } catch (err) {
     console.warn('Recording cleanup scheduler notice:', err.message);
   }
+  try {
+    require('./src/services/documentCleanup').startDocumentCleanupScheduler();
+  } catch (err) {
+    console.warn('Document cleanup scheduler notice:', err.message);
+  }
 });
