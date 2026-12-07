@@ -274,7 +274,7 @@ export default function ClassResults() {
     });
   };
 
-  const buildIndividualMarksheet = (st: any) => {
+  const buildIndividualMarksheet = async (st: any) => {
     const grade = (v: number, f: number) => {
       const p = f ? (v / f) * 100 : 0;
       return p >= 90 ? 'AA' : p >= 80 ? 'A+' : p >= 70 ? 'A' : p >= 60 ? 'B+' : p >= 50 ? 'B' : p >= 35 ? 'C' : 'D';
@@ -428,7 +428,7 @@ export default function ClassResults() {
   const printSelectedMarksheets = async (listToPrint: any[]) => {
     if (selected?.kind !== 'terminal') return Alert.alert('Result', 'Open a published terminal result first.');
     if (!listToPrint.length) return Alert.alert('Select Students', 'Please check at least one student to print.');
-    const parts = listToPrint.map(st => buildIndividualMarksheet(st));
+    const parts = await Promise.all(listToPrint.map(st => buildIndividualMarksheet(st)));
     const html = parts[0].stylePart + parts.map(p => p.pageHtml).join('');
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const w = window.open('', '_blank', 'width=900,height=900');
