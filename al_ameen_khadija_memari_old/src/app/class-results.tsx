@@ -118,6 +118,7 @@ export default function ClassResults() {
   const [classFilter, setClassFilter] = useState('all');
   const [selectedResultId, setSelectedResultId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMarksheetIds, setSelectedMarksheetIds] = useState<string[]>([]);
 
   useEffect(() => {
     getLogoDataUrl().catch(() => {});
@@ -273,8 +274,7 @@ export default function ClassResults() {
     });
   };
 
-  const printIndividualResult = async (st: any) => {
-    if (selected?.kind !== 'terminal') return Alert.alert('Result', 'Open a published terminal result first.');
+  const buildIndividualMarksheet = (st: any) => {
     const grade = (v: number, f: number) => {
       const p = f ? (v / f) * 100 : 0;
       return p >= 90 ? 'AA' : p >= 80 ? 'A+' : p >= 70 ? 'A' : p >= 60 ? 'B+' : p >= 50 ? 'B' : p >= 35 ? 'C' : 'D';
@@ -418,10 +418,18 @@ export default function ClassResults() {
       cornerSvg('gb-bl') +
       cornerSvg('gb-br');
 
-    const html = `<style>@page{size:A4 portrait;margin:0}body{margin:0;font-family:Arial;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page-wrap{padding:10mm 11mm 5.5mm;min-height:294mm;box-sizing:border-box;display:flex;flex-direction:column}.sheet{position:relative;flex:1;padding:12.5mm 13.5mm 11mm;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;overflow:hidden}.watermark{position:absolute;top:52%;left:50%;transform:translate(-50%,-50%);width:125mm;height:125mm;object-fit:contain;opacity:0.09;pointer-events:none;z-index:0}.sheet > *:not(.watermark):not(.gb-h):not(.gb-v):not(.gb-c){position:relative;z-index:1}.gb-h{position:absolute;left:22px;right:22px;width:calc(100% - 44px);height:22px;pointer-events:none;z-index:2;display:block}.gb-top{top:0}.gb-bot{bottom:0}.gb-v{position:absolute;top:22px;bottom:22px;width:22px;height:calc(100% - 44px);pointer-events:none;z-index:2;display:block}.gb-left{left:0}.gb-right{right:0}.gb-c{position:absolute;width:22px;height:22px;pointer-events:none;z-index:3;display:block}.gb-tl{top:0;left:0}.gb-tr{top:0;right:0}.gb-bl{bottom:0;left:0}.gb-br{bottom:0;right:0}header{display:flex;align-items:center;border-bottom:2px solid #147a61;padding-bottom:8px;gap:10px}.logo-img{width:22mm;height:22mm;object-fit:contain;flex-shrink:0}.school-info{flex:1;text-align:center}.photo-img{width:28mm;height:34mm;object-fit:cover;border:1px solid #555;flex-shrink:0}h1{font-size:20px;margin:4px 0}h2{text-align:center;margin:10px 0 6px;font-size:16px;letter-spacing:1px}.student{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:10px 0;font-size:14px}.student div:nth-child(even){text-align:right}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #222;padding:${mainCellPad};text-align:center}th:first-child,td:first-child{text-align:left}.summary{margin-top:10px;font-size:14px}.rank-box{display:inline-block;margin-top:10px;padding:7px 22px;border:2.5px solid #174f75;border-radius:6px;background:rgba(238,244,251,0.9);font-size:17px;font-weight:bold;color:#174f75;letter-spacing:1px}.prev-wrap{margin-top:12px}.prev-term{margin-top:9px}.prev-term:first-child{margin-top:0}.prev-term-title{font-size:12px;font-weight:bold;color:#174f75;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;text-align:left}.prev-table{border-collapse:collapse;width:100%;margin-top:0;font-size:11px}.prev-table th,.prev-table td{border:1px solid #333;padding:3.5px 4px;text-align:center}.prev-table th{background:rgba(238,244,251,0.88);color:#174f75;font-weight:bold}.prev-table th:first-child,.prev-table td:first-child{text-align:center;width:36px}.prev-table .prev-lbl{background:rgba(248,250,252,0.85);font-weight:bold}.prev-table tr.prev-mo td{background:rgba(220,242,212,0.85)}.prev-table .prev-rank{vertical-align:middle;text-align:center;font-weight:bold;font-size:12.5px;color:#174f75;background:rgba(248,250,252,0.85)}.prev-table .ab{color:#b91c1c;font-weight:bold}.sign{display:flex;justify-content:space-between;margin-top:auto;padding-top:${hasPrevTerms ? '28px' : '42px'}}.sign span{display:inline-block;min-width:150px;text-align:center;border-top:1.5px solid #222;padding-top:6px;font-weight:600}.print-time{text-align:right;font-size:10px;color:#475569;margin-top:4px;padding-right:2px}</style><div class="page-wrap"><section class="sheet">${guillocheBorderHtml}<img class="watermark" src="${logoUrl}" alt=""/><header><img class="logo-img" src="${logoUrl}" alt=""/><div class="school-info"><h1>Al-Ameen Mission Academy Memari</h1><div>Memari, Purba Bardhaman - 713146</div></div>${photo ? `<img class="photo-img" src="${photo}" onerror="this.style.display='none'"/>` : '<div style="width:28mm"></div>'
+    const stylePart = `<style>@page{size:A4 portrait;margin:0}body{margin:0;font-family:Arial;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page-wrap{padding:10mm 11mm 5.5mm;min-height:294mm;box-sizing:border-box;display:flex;flex-direction:column;page-break-after:always}.page-wrap:last-child{page-break-after:auto}.sheet{position:relative;flex:1;padding:12.5mm 13.5mm 11mm;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;overflow:hidden}.watermark{position:absolute;top:52%;left:50%;transform:translate(-50%,-50%);width:125mm;height:125mm;object-fit:contain;opacity:0.09;pointer-events:none;z-index:0}.sheet > *:not(.watermark):not(.gb-h):not(.gb-v):not(.gb-c){position:relative;z-index:1}.gb-h{position:absolute;left:22px;right:22px;width:calc(100% - 44px);height:22px;pointer-events:none;z-index:2;display:block}.gb-top{top:0}.gb-bot{bottom:0}.gb-v{position:absolute;top:22px;bottom:22px;width:22px;height:calc(100% - 44px);pointer-events:none;z-index:2;display:block}.gb-left{left:0}.gb-right{right:0}.gb-c{position:absolute;width:22px;height:22px;pointer-events:none;z-index:3;display:block}.gb-tl{top:0;left:0}.gb-tr{top:0;right:0}.gb-bl{bottom:0;left:0}.gb-br{bottom:0;right:0}header{display:flex;align-items:center;border-bottom:2px solid #147a61;padding-bottom:8px;gap:10px}.logo-img{width:22mm;height:22mm;object-fit:contain;flex-shrink:0}.school-info{flex:1;text-align:center}.photo-img{width:28mm;height:34mm;object-fit:cover;border:1px solid #555;flex-shrink:0}h1{font-size:20px;margin:4px 0}h2{text-align:center;margin:10px 0 6px;font-size:16px;letter-spacing:1px}.student{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:10px 0;font-size:14px}.student div:nth-child(even){text-align:right}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #222;padding:${mainCellPad};text-align:center}th:first-child,td:first-child{text-align:left}.summary{margin-top:10px;font-size:14px}.rank-box{display:inline-block;margin-top:10px;padding:7px 22px;border:2.5px solid #174f75;border-radius:6px;background:rgba(238,244,251,0.9);font-size:17px;font-weight:bold;color:#174f75;letter-spacing:1px}.prev-wrap{margin-top:12px}.prev-term{margin-top:9px}.prev-term:first-child{margin-top:0}.prev-term-title{font-size:12px;font-weight:bold;color:#174f75;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;text-align:left}.prev-table{border-collapse:collapse;width:100%;margin-top:0;font-size:11px}.prev-table th,.prev-table td{border:1px solid #333;padding:3.5px 4px;text-align:center}.prev-table th{background:rgba(238,244,251,0.88);color:#174f75;font-weight:bold}.prev-table th:first-child,.prev-table td:first-child{text-align:center;width:36px}.prev-table .prev-lbl{background:rgba(248,250,252,0.85);font-weight:bold}.prev-table tr.prev-mo td{background:rgba(220,242,212,0.85)}.prev-table .prev-rank{vertical-align:middle;text-align:center;font-weight:bold;font-size:12.5px;color:#174f75;background:rgba(248,250,252,0.85)}.prev-table .ab{color:#b91c1c;font-weight:bold}.sign{display:flex;justify-content:space-between;margin-top:auto;padding-top:${hasPrevTerms ? '28px' : '42px'}}.sign span{display:inline-block;min-width:150px;text-align:center;border-top:1.5px solid #222;padding-top:6px;font-weight:600}.print-time{text-align:right;font-size:10px;color:#475569;margin-top:4px;padding-right:2px}</style>`;
+    const pageHtml = `<div class="page-wrap"><section class="sheet">${guillocheBorderHtml}<img class="watermark" src="${logoUrl}" alt=""/><header><img class="logo-img" src="${logoUrl}" alt=""/><div class="school-info"><h1>Al-Ameen Mission Academy Memari</h1><div>Memari, Purba Bardhaman - 713146</div></div>${photo ? `<img class="photo-img" src="${photo}" onerror="this.style.display='none'"/>` : '<div style="width:28mm"></div>'
       }</header><h2>${String(selected.exam_name || 'TERMINAL EXAMINATION RESULT').trim()}</h2><div class="student"><div><b>Student Name:</b> ${st.student_name}</div><div><b>Registration:</b> ${st.registration_no}</div><div><b>Father's Name:</b> ${st.father_name || st.guardian_name || st.mother_name || '-'}</div><div><b>Class:</b> ${selected.class_name}</div></div><table><tr><th rowspan="2">Subject</th><th colspan="3">FULL MARKS</th><th colspan="3">MARKS OBTAINED</th><th rowspan="2">GRADE</th></tr><tr><th>Written</th><th>OR/PR</th><th>Total</th><th>Written</th><th>OR/PR</th><th>Total</th></tr>${rows}<tr><th>Grand Total</th><th>${grandWritten}</th><th>${grandOral}</th><th>${full}</th><th>-</th><th>-</th><th>${total}</th><th>${overallGrade}</th></tr></table><div class="summary">Percentage: <b>${pct}%</b> &nbsp;|&nbsp; Result: <b>${resultStatus}</b></div><div style="text-align:center"><div class="rank-box">🏆 Class Rank: ${studentRank === '-' ? '-' : `${studentRank} / ${students.length}`}</div></div>${hasPrevTerms ? `<div class="prev-wrap">${prevTermsHtml}</div>` : ''
       }<div class="sign"><span>Class Teacher</span><span>Guardian</span><span>Principal</span></div></section><div class="print-time">${printDateTime}</div></div>`;
+    return { stylePart, pageHtml };
+  };
 
+  const printSelectedMarksheets = async (listToPrint: any[]) => {
+    if (selected?.kind !== 'terminal') return Alert.alert('Result', 'Open a published terminal result first.');
+    if (!listToPrint.length) return Alert.alert('Select Students', 'Please check at least one student to print.');
+    const parts = listToPrint.map(st => buildIndividualMarksheet(st));
+    const html = parts[0].stylePart + parts.map(p => p.pageHtml).join('');
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const w = window.open('', '_blank', 'width=900,height=900');
       if (!w) throw new Error('Allow pop-ups to print the result.');
@@ -433,6 +441,10 @@ export default function ClassResults() {
     } else {
       await Print.printAsync({ html });
     }
+  };
+
+  const printIndividualResult = async (st: any) => {
+    await printSelectedMarksheets([st]);
   };
 
   const downloadExcel = async () => {
@@ -589,6 +601,12 @@ export default function ClassResults() {
                   <TouchableOpacity onPress={printResult} style={[s.action, { backgroundColor: '#059669' }]}>
                     <Text style={s.actionText}>🖨️ Print Complete Result</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => void printSelectedMarksheets(students.filter(st => selectedMarksheetIds.includes(String(st.registration_no))))}
+                    style={[s.action, { backgroundColor: '#1d4ed8' }]}
+                  >
+                    <Text style={s.actionText}>🖨️ Print Selected ({selectedMarksheetIds.length})</Text>
+                  </TouchableOpacity>
                 </View>
               )}
             </View>
@@ -617,7 +635,17 @@ export default function ClassResults() {
                                 {x.subject_name}{'\n'}F.M.-{Number(x.full_marks)}
                               </Text>
                             ))}
-                            <Text style={[s.mark, s.th, { width: 96 }]}>Marksheet</Text>
+                            <TouchableOpacity
+                              onPress={() => {
+                                const allRegs = students.map(st => String(st.registration_no));
+                                setSelectedMarksheetIds(prev => prev.length === allRegs.length ? [] : allRegs);
+                              }}
+                              style={{ width: 96, alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              <Text style={[s.mark, s.th, { width: 96 }]}>
+                                {students.length > 0 && selectedMarksheetIds.length === students.length ? '☑' : '☐'} Marksheet
+                              </Text>
+                            </TouchableOpacity>
                           </View>
 
                           {/* Table Student Rows */}
@@ -632,10 +660,17 @@ export default function ClassResults() {
                                 </Text>
                               ))}
                               <TouchableOpacity
-                                onPress={() => printIndividualResult(x)}
-                                style={[s.markBtn, { width: 96 }]}
+                                onPress={() => {
+                                  const regKey = String(x.registration_no);
+                                  setSelectedMarksheetIds(prev =>
+                                    prev.includes(regKey) ? prev.filter(k => k !== regKey) : [...prev, regKey]
+                                  );
+                                }}
+                                style={[s.markBtn, { width: 96, backgroundColor: selectedMarksheetIds.includes(String(x.registration_no)) ? '#1d4ed8' : '#e2e8f0' }]}
                               >
-                                <Text style={s.markBtnText}>🖨️ Print</Text>
+                                <Text style={[s.markBtnText, { color: selectedMarksheetIds.includes(String(x.registration_no)) ? '#fff' : '#0f172a' }]}>
+                                  {selectedMarksheetIds.includes(String(x.registration_no)) ? '☑ Selected' : '☐ Select'}
+                                </Text>
                               </TouchableOpacity>
                             </View>
                           ))}
