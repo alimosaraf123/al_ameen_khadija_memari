@@ -4,7 +4,7 @@ const { auth, allow } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
 
 const router = express.Router();
-const MODES = new Set(['display', 'auto', 'routine', 'notice', 'result', 'weekly_exam']);
+const MODES = new Set(['display', 'auto', 'routine', 'notice', 'result', 'weekly_exam', 'seating_arrangement']);
 const GROUPS = new Set(['all', 'v_x', 'xi_xii', 'coaching']);
 const DEFAULTS = { mode: 'auto', routine_group: 'all', class_end_time: '15:00', coaching_start_time: '18:00', coaching_end_time: '21:15', v_x_start_time: '10:00', v_x_end_time: '15:00', xi_xii_start_time: '06:00', xi_xii_end_time: '13:00', weekly_start_time: '06:00', weekly_end_time: '13:00', weekly_test_date: null, result_start_time: '06:00', result_end_time: '13:00', result_type: 'terminal', result_exam_id: null, weekly_result_batch_id: null, notice_ids: [], display_notices: [], weekly_exam_items: [], seating_start_time: 'off', seating_end_time: 'off', seating_title: '', seating_rooms: [] };
 
