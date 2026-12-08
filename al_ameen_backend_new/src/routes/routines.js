@@ -323,6 +323,9 @@ async function generateMonthlyReportData(month){
    rec.total++;
   }
  }
+ const toMin=(t)=>{const m=String(t||'').match(/(\d{1,2}):(\d{2})/);return m?(parseInt(m[1],10)*60+parseInt(m[2],10)):9999;};
+ const sortCls=(arr)=>arr.sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(toMin(a.start_time)-toMin(b.start_time)));
+ for(const t of teacherMap.values()){sortCls(t.coaching_classes);sortCls(t.xi_xii_classes);sortCls(t.v_x_classes);}
  const teachers=[...teacherMap.values()].map((t,idx)=>({sl:idx+1,...t}));
  const totals={xi_xii:teachers.reduce((s,t)=>s+t.xi_xii,0),ix_x:teachers.reduce((s,t)=>s+t.ix_x,0),coaching:teachers.reduce((s,t)=>s+t.coaching,0),grand_total:teachers.reduce((s,t)=>s+t.total,0)};
  return {month,monthLabel,sessionName,schoolName:'Al - Ameen Mission Academy Memari',teachers,totals};
@@ -524,6 +527,9 @@ async function generateDailyReportData(dateStr){
   }
  }
 
+ const toMin=(t)=>{const m=String(t||'').match(/(\d{1,2}):(\d{2})/);return m?(parseInt(m[1],10)*60+parseInt(m[2],10)):9999;};
+ const sortCls=(arr)=>arr.sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(toMin(a.start_time)-toMin(b.start_time)));
+ for(const t of teacherMap.values()){sortCls(t.coaching_classes);sortCls(t.xi_xii_classes);sortCls(t.v_x_classes);}
  const teachers=[...teacherMap.values()].map((t,idx)=>({sl:idx+1,...t}));
  const totals={xi_xii:teachers.reduce((s,t)=>s+t.xi_xii,0),ix_x:teachers.reduce((s,t)=>s+t.ix_x,0),coaching:teachers.reduce((s,t)=>s+t.coaching,0),grand_total:teachers.reduce((s,t)=>s+t.total,0)};
  return {date:dateStr,dayName,dateLabel,monthLabel:dateLabel,sessionName,schoolName:'Al - Ameen Mission Academy Memari',teachers,totals,is_published:publishedCount>0};
