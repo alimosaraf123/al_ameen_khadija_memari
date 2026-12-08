@@ -250,16 +250,25 @@ async function generateMonthlyReportData(month){
   const dateStr=row.routine_date;
   const dObj=new Date(dateStr+'T00:00:00Z');
   const dayName=dObj.toLocaleDateString('en-US',{weekday:'long',timeZone:'UTC'});
-  const cells=data.cells||{},seenTeacherSlots=new Set();
+  const cells=data.cells||{},seenTeacherSlots=new Map();
   for(const[pos,cell]of Object.entries(cells)){
    if(!cell||!cell.teacher_id)continue;
    const tId=String(cell.teacher_id);
    if(!teacherMap.has(tId))continue;
    const p=pos.split('|'),slot=group==='coaching'?p[0]:p[1];
    const countKey=data.combined_class_counting?`${tId}|${slot}`:`${tId}|${pos}`;
-   if(seenTeacherSlots.has(countKey))continue;
-   seenTeacherSlots.add(countKey);
+   const clsLabel=group==='coaching'?(p[1]||'Coaching'):(p[0]||(group==='xi_xii'?'XI-XII':'V-X'));
    const rec=teacherMap.get(tId);
+   const targetArr=group==='coaching'?rec.coaching_classes:group==='xi_xii'?rec.xi_xii_classes:rec.v_x_classes;
+   if(seenTeacherSlots.has(countKey)){
+    const existing=seenTeacherSlots.get(countKey);
+    if(existing&&clsLabel&&!existing.class_name.split(' & ').includes(clsLabel)){
+     existing.class_name=`${existing.class_name} & ${clsLabel}`;
+    }
+    continue;
+   }
+   const prevLen=targetArr.length;
+   seenTeacherSlots.set(countKey,{get class_name(){return targetArr[prevLen]?.class_name||'';},set class_name(v){if(targetArr[prevLen])targetArr[prevLen].class_name=v;}});
    if(group==='coaching'){
     rec.coaching++;
     const dur=getSlotDuration(p[0]);
@@ -441,16 +450,25 @@ async function generateDailyReportData(dateStr){
   const data=await teacherOnlyGridData(row.grid_data||{});
   if(data.no_class)continue;
 
-  const cells=data.cells||{},seenTeacherSlots=new Set();
+  const cells=data.cells||{},seenTeacherSlots=new Map();
   for(const[pos,cell]of Object.entries(cells)){
    if(!cell||!cell.teacher_id)continue;
    const tId=String(cell.teacher_id);
    if(!teacherMap.has(tId))continue;
    const p=pos.split('|'),slot=group==='coaching'?p[0]:p[1];
    const countKey=data.combined_class_counting?`${tId}|${slot}`:`${tId}|${pos}`;
-   if(seenTeacherSlots.has(countKey))continue;
-   seenTeacherSlots.add(countKey);
+   const clsLabel=group==='coaching'?(p[1]||'Coaching'):(p[0]||(group==='xi_xii'?'XI-XII':'V-X'));
    const rec=teacherMap.get(tId);
+   const targetArr=group==='coaching'?rec.coaching_classes:group==='xi_xii'?rec.xi_xii_classes:rec.v_x_classes;
+   if(seenTeacherSlots.has(countKey)){
+    const existing=seenTeacherSlots.get(countKey);
+    if(existing&&clsLabel&&!existing.class_name.split(' & ').includes(clsLabel)){
+     existing.class_name=`${existing.class_name} & ${clsLabel}`;
+    }
+    continue;
+   }
+   const prevLen=targetArr.length;
+   seenTeacherSlots.set(countKey,{get class_name(){return targetArr[prevLen]?.class_name||'';},set class_name(v){if(targetArr[prevLen])targetArr[prevLen].class_name=v;}});
    if(group==='coaching'){
     rec.coaching++;
     const dur=getSlotDuration(p[0]);
