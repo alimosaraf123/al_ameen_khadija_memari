@@ -46,26 +46,64 @@ export default function TerminalExams() {
     subjects: [{ ...blank }]
   });
   const [uploadingExcel, setUploadingExcel] = useState<number | null>(null);
-  const [changeTeacherTarget, setChangeTeacherTarget] = useState<any>(null);
-  const [teacherSearch, setTeacherSearch] = useState('');
-  const [changingTeacher, setChangingTeacher] = useState(false);
+  const [editingExam, setEditingExam] = useState<any>(null);
+  const [savingEditExam, setSavingEditExam] = useState(false);
 
-  const updateAssignedTeacher = async (teacherId: number) => {
-    if (!changeTeacherTarget?.id) return;
-    setChangingTeacher(true);
+  const openEditExam = (e: any) => {
+    const subs = Array.isArray(e.subjects) && e.subjects.length
+      ? e.subjects.map((sub: any) => ({
+          id: sub.id,
+          subject_name: sub.subject_name || '',
+          theory_marks: sub.theory_marks != null ? String(Number(sub.theory_marks)) : '',
+          mcq_marks: sub.mcq_marks != null ? String(Number(sub.mcq_marks)) : '',
+          oral_marks: sub.oral_marks != null ? String(Number(sub.oral_marks)) : '',
+          exam_date: sub.exam_date ? String(sub.exam_date).slice(0, 10) : '',
+          teacher_id: sub.teacher_id != null ? String(sub.teacher_id) : '',
+        }))
+      : [{ ...blank }];
+    setEditingExam({
+      id: e.id,
+      exam_name: e.exam_name || '',
+      class_name: e.class_name || '',
+      session_name: e.session_name || '2026',
+      subjects: subs,
+    });
+  };
+
+  const setEditField = (k: string, v: any) =>
+    setEditingExam((x: any) => (x ? { ...x, [k]: v } : x));
+
+  const setEditSubject = (i: number, k: string, v: string) =>
+    setEditingExam((x: any) =>
+      x
+        ? {
+            ...x,
+            subjects: x.subjects.map((a: any, n: number) => (n === i ? { ...a, [k]: v } : a)),
+          }
+        : x
+    );
+
+  const saveEditExam = async () => {
+    if (!editingExam?.id) return;
+    setSavingEditExam(true);
     try {
-      await api(`/api/terminal-exams/subjects/${changeTeacherTarget.id}/teacher`, {
-        method: 'PATCH',
-        body: JSON.stringify({ teacher_id: teacherId }),
+      await api(`/api/terminal-exams/${editingExam.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          exam_name: editingExam.exam_name,
+          class_name: editingExam.class_name,
+          session_name: editingExam.session_name,
+          subjects: editingExam.subjects,
+        }),
       });
-      setChangeTeacherTarget(null);
-      setTeacherSearch('');
+      setEditingExam(null);
       await load();
-    } catch (e: any) {
-      if (Platform.OS === 'web') window.alert(e?.message || 'Failed to update teacher');
-      else Alert.alert('Error', e?.message || 'Failed to update teacher');
+      Alert.alert('Updated', 'Exam details and subject assignments updated.');
+    } catch (err: any) {
+      if (Platform.OS === 'web') window.alert(err?.message || 'Failed to update exam');
+      else Alert.alert('Error', err?.message || 'Failed to update exam');
     } finally {
-      setChangingTeacher(false);
+      setSavingEditExam(false);
     }
   };
 
@@ -1304,6 +1342,25 @@ export default function TerminalExams() {
                         borderWidth: 1,
                         borderColor: '#e2e8f0'
                       }}>
+                        {admin && (
+                          <TouchableOpacity
+                            onPress={() => openEditExam(e)}
+                            style={{
+                              backgroundColor: '#f59e0b',
+                              paddingHorizontal: 13,
+                              paddingVertical: 8,
+                              borderRadius: 7,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                              marginRight: 'auto' as any
+                            }}
+                          >
+                            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                              ✏️ Edit Exam
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                         <TouchableOpacity
                           disabled={downloadingExcel === e.id}
                           onPress={() => downloadMasterExcel(e.id, e.exam_name, e.class_name)}
@@ -1373,23 +1430,9 @@ export default function TerminalExams() {
                                 {x.status === 'submitted' ? '✓ Submitted' : '⏳ Pending'}
                               </Text>
                             </View>
-                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                              <Text style={s.help}>
-                                {x.teacher_name || 'Unassigned'} • {x.status}
-                              </Text>
-                              {admin && (
-                                <TouchableOpacity
-                                  onPress={(ev: any) => {
-                                    ev?.stopPropagation?.();
-                                    setTeacherSearch('');
-                                    setChangeTeacherTarget(x);
-                                  }}
-                                  style={{ backgroundColor: '#e0f2fe', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#7dd3fc' }}
-                                >
-                                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#0369a1' }}>✏️ Change Teacher</Text>
-                                </TouchableOpacity>
-                              )}
-                            </View>
+                            <Text style={s.help}>
+                              {x.teacher_name || 'Unassigned'} • {x.status}
+                            </Text>
                           </TouchableOpacity>
                         ))}
                       </View>
@@ -1444,42 +1487,162 @@ export default function TerminalExams() {
       </ScrollView>
       <ScrollNavigationButtons scrollRef={scrollRef} />
       <Modal
-        visible={Boolean(changeTeacherTarget)}
+        visible={Boolean(editingExam)}
         transparent
         animationType="fade"
-        onRequestClose={() => setChangeTeacherTarget(null)}
+        onRequestClose={() => !savingEditExam && setEditingExam(null)}
       >
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
-          <View style={{ backgroundColor: '#fff', borderRadius: 12, width: '100%', maxWidth: 460, maxHeight: '80%', padding: 16 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>
-                ✏️ Change Teacher — {changeTeacherTarget?.subject_name}
+          <View style={{ backgroundColor: '#fff', borderRadius: 14, width: '100%', maxWidth: 920, maxHeight: '90%', padding: 18 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 18, fontWeight: '900', color: '#173f68' }}>
+                ✏️ Edit Exam
               </Text>
-              <TouchableOpacity onPress={() => setChangeTeacherTarget(null)}>
-                <Text style={{ fontSize: 18, fontWeight: '800', color: '#64748b' }}>✕</Text>
+              <TouchableOpacity disabled={savingEditExam} onPress={() => setEditingExam(null)}>
+                <Text style={{ fontSize: 20, fontWeight: '800', color: '#64748b' }}>✕</Text>
               </TouchableOpacity>
             </View>
-            <TextInput
-              value={teacherSearch}
-              onChangeText={setTeacherSearch}
-              placeholder="Search teacher name..."
-              style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 10 }}
-            />
-            <ScrollView style={{ maxHeight: 320 }}>
-              {teachers
-                .filter(t => !teacherSearch.trim() || String(t.name || '').toLowerCase().includes(teacherSearch.trim().toLowerCase()))
-                .map(t => (
-                  <TouchableOpacity
-                    key={t.id}
-                    disabled={changingTeacher}
-                    onPress={() => void updateAssignedTeacher(Number(t.id))}
-                    style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-                  >
-                    <Text style={{ fontWeight: '700', color: '#0f172a' }}>{t.name}</Text>
-                    <Text style={{ fontSize: 12, color: '#64748b' }}>{t.subject || t.designation || ''}</Text>
-                  </TouchableOpacity>
+            {editingExam && (
+              <ScrollView style={{ maxHeight: 540 }}>
+                <Field
+                  placeholder="Exam name"
+                  value={editingExam.exam_name}
+                  onChangeText={(v: string) => setEditField('exam_name', v)}
+                />
+                <Select
+                  searchable
+                  label="Class"
+                  value={editingExam.class_name}
+                  onChange={v => setEditField('class_name', v)}
+                  options={(() => {
+                    const list = [{ value: '', label: 'Select class' }, ...STUDENT_CLASSES.map(v => ({ value: v, label: v }))];
+                    if (editingExam.class_name && !list.some(o => o.value === editingExam.class_name)) {
+                      list.push({ value: editingExam.class_name, label: editingExam.class_name });
+                    }
+                    return list;
+                  })()}
+                />
+                <Select
+                  searchable
+                  label="Session"
+                  value={editingExam.session_name}
+                  onChange={v => setEditField('session_name', v)}
+                  options={(() => {
+                    const list = SESSION_OPTIONS.map(v => ({ value: v, label: v }));
+                    if (editingExam.session_name && !list.some(o => o.value === editingExam.session_name)) {
+                      list.unshift({ value: editingExam.session_name, label: editingExam.session_name });
+                    }
+                    return list;
+                  })()}
+                />
+                {editingExam.subjects.map((x: any, i: number) => (
+                  <View key={x.id || `new-${i}`} style={s.subject}>
+                    <View style={s.flex}>
+                      <Select
+                        searchable
+                        label="Subject"
+                        value={x.subject_name}
+                        onChange={v => setEditSubject(i, 'subject_name', v)}
+                        options={(() => {
+                          const list: any[] = [{ value: '', label: 'Select subject' }, ...TERMINAL_SUBJECTS];
+                          if (x.subject_name && !list.some(o => o.value === x.subject_name)) {
+                            list.push({ value: x.subject_name, label: x.subject_name, shortLabel: x.subject_name, keywords: [x.subject_name] });
+                          }
+                          return list;
+                        })()}
+                      />
+                    </View>
+                    <View>
+                      <Text style={s.help}>Theory</Text>
+                      <Field
+                        placeholder="Theory"
+                        value={x.theory_marks}
+                        onChangeText={(v: string) => setEditSubject(i, 'theory_marks', v)}
+                        keyboardType="numeric"
+                        style={s.small}
+                      />
+                    </View>
+                    <View>
+                      <Text style={s.help}>MCQ</Text>
+                      <Field
+                        placeholder="MCQ"
+                        value={x.mcq_marks}
+                        onChangeText={(v: string) => setEditSubject(i, 'mcq_marks', v)}
+                        keyboardType="numeric"
+                        style={s.small}
+                      />
+                    </View>
+                    <View>
+                      <Text style={s.help}>Oral</Text>
+                      <Field
+                        placeholder="Oral"
+                        value={x.oral_marks}
+                        onChangeText={(v: string) => setEditSubject(i, 'oral_marks', v)}
+                        keyboardType="numeric"
+                        style={s.small}
+                      />
+                    </View>
+                    <DatePickerField label="Exam Date" value={x.exam_date} onChange={v => setEditSubject(i, 'exam_date', v)} style={s.date} />
+                    <View style={s.teacher}>
+                      <Select
+                        searchable
+                        label="Teacher"
+                        value={String(x.teacher_id)}
+                        onChange={v => setEditSubject(i, 'teacher_id', v)}
+                        options={[
+                          { value: '', label: 'Assign teacher' },
+                          ...teachers.map(t => ({
+                            value: String(t.id),
+                            label: String(t.name || 'Teacher') + ' - Emp ID: ' + String(t.staff_id || 'N/A')
+                          }))
+                        ]}
+                      />
+                    </View>
+                    {editingExam.subjects.length > 1 && (
+                      <TouchableOpacity
+                        onPress={() =>
+                          setEditingExam((prev: any) =>
+                            prev ? { ...prev, subjects: prev.subjects.filter((_: any, idx: number) => idx !== i) } : prev
+                          )
+                        }
+                        style={{ backgroundColor: '#fee2e2', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 7 }}
+                      >
+                        <Text style={{ color: '#b91c1c', fontWeight: '800', fontSize: 12 }}>✕</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 ))}
-            </ScrollView>
+                <TouchableOpacity
+                  onPress={() =>
+                    setEditingExam((prev: any) =>
+                      prev ? { ...prev, subjects: [...prev.subjects, { ...blank }] } : prev
+                    )
+                  }
+                >
+                  <Text style={s.link}>+ Add subject</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                disabled={savingEditExam}
+                onPress={() => setEditingExam(null)}
+                style={{ backgroundColor: '#e2e8f0', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#334155', fontWeight: '800' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={savingEditExam}
+                onPress={() => void saveEditExam()}
+                style={[s.primary, { marginTop: 0, paddingHorizontal: 20, paddingVertical: 10 }]}
+              >
+                {savingEditExam ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <Text style={s.white}>Save Exam Changes</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
