@@ -1548,15 +1548,34 @@ export default function TerminalExams() {
               <Text style={{ fontSize: 18, fontWeight: '900', color: '#173f68' }}>
                 ✏️ Edit Exam
               </Text>
-              <TouchableOpacity
-                disabled={savingEditExam}
-                onPress={() => {
-                  setEditingExam(null);
-                  setEditModalSize(null);
-                }}
-              >
-                <Text style={{ fontSize: 20, fontWeight: '800', color: '#64748b' }}>✕</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {Platform.OS === 'web' && (
+                  <TouchableOpacity
+                    disabled={savingEditExam}
+                    onPress={() =>
+                      setEditModalSize(prev =>
+                        prev && prev.width >= window.innerWidth - 40
+                          ? null
+                          : { width: window.innerWidth - 24, height: window.innerHeight - 24 }
+                      )
+                    }
+                    style={{ backgroundColor: '#f1f5f9', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: '#cbd5e1' }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#334155' }}>
+                      {editModalSize && Platform.OS === 'web' && editModalSize.width >= window.innerWidth - 40 ? '◱ Normal' : '⛶ Full Screen'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  disabled={savingEditExam}
+                  onPress={() => {
+                    setEditingExam(null);
+                    setEditModalSize(null);
+                  }}
+                >
+                  <Text style={{ fontSize: 20, fontWeight: '800', color: '#64748b' }}>✕</Text>
+                </TouchableOpacity>
+              </View>
             </View>
             {editingExam && (
               <ScrollView style={editModalSize ? { flex: 1 } : { maxHeight: 540 }}>
@@ -1708,10 +1727,10 @@ export default function TerminalExams() {
                 title="Drag to resize"
                 style={{
                   position: 'absolute',
-                  right: 2,
-                  bottom: 2,
-                  width: 22,
-                  height: 22,
+                  right: 5,
+                  bottom: 5,
+                  width: 26,
+                  height: 26,
                   cursor: 'nwse-resize',
                   display: 'flex',
                   alignItems: 'flex-end',
@@ -1721,7 +1740,7 @@ export default function TerminalExams() {
                   zIndex: 50
                 }}
               >
-                <span style={{ fontSize: 14, lineHeight: '14px', color: '#64748b', fontWeight: 900 }}>◢</span>
+                <span style={{ fontSize: 16, lineHeight: '16px', color: '#334155', fontWeight: 900 }}>◢</span>
               </div>
             )}
           </View>
