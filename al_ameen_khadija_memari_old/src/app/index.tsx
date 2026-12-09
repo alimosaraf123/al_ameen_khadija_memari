@@ -32,6 +32,9 @@ import {
 import {
   saveSession,
   getDeviceId,
+  getToken,
+  getUser,
+  clearSession,
 } from '../lib/auth';
 
 import {
@@ -57,7 +60,37 @@ import {
 } from '../components/ui';
 
 
-const panelForRole=(role:string)=>role==='guardian'?'/guardian':role==='teacher'?'/teacher':role==='gateman'?'/gateman':role==='office'?'/office':role==='library'?'/library':'/';
+const panelForRole = (role: string) =>
+  role === 'super_admin' || role === 'admin'
+    ? '/superadmin'
+    : role === 'guardian'
+    ? '/guardian'
+    : role === 'teacher'
+    ? '/teacher'
+    : role === 'gateman'
+    ? '/gateman'
+    : role === 'office'
+    ? '/office'
+    : role === 'library'
+    ? '/library'
+    : '/';
+
+const isJwtUnexpired = (token: string): boolean => {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = typeof atob === 'function' ? atob(base64) : '';
+    if (!json) return true;
+    const payload = JSON.parse(json);
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
 const isOfflineError = (e: any) => {
   const m = String(e?.message || '');
   return /network|fetch failed|unknownhost|unable to resolve host|internet|timeout|aborted|no address associated|failed to connect/i.test(m);
@@ -146,6 +179,31 @@ export default function Login() {
   // =====================================
   // CHECK SAVED ACCOUNT / GATEMAN FINGERPRINT
   // =====================================
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [token, user] = await Promise.all([getToken(), getUser<any>()]);
+        if (!active || !token || !user?.role) return;
+        if (!isJwtUnexpired(token)) {
+          await clearSession();
+          return;
+        }
+        if (user.password_change_required) {
+          router.replace('/settings');
+          return;
+        }
+        const target = panelForRole(user.role);
+        if (target && target !== '/') {
+          router.replace(target as any);
+        }
+      } catch {
+        // stay on login screen if session read fails
+      }
+    })();
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     getPreciseLocation().catch(() => {});
