@@ -45,6 +45,28 @@ export default function TerminalExams() {
     subjects: [{ ...blank }]
   });
   const [uploadingExcel, setUploadingExcel] = useState<number | null>(null);
+  const [changeTeacherTarget, setChangeTeacherTarget] = useState<any>(null);
+  const [teacherSearch, setTeacherSearch] = useState('');
+  const [changingTeacher, setChangingTeacher] = useState(false);
+
+  const updateAssignedTeacher = async (teacherId: number) => {
+    if (!changeTeacherTarget?.id) return;
+    setChangingTeacher(true);
+    try {
+      await api(`/api/terminal-exams/subjects/${changeTeacherTarget.id}/teacher`, {
+        method: 'PATCH',
+        body: JSON.stringify({ teacher_id: teacherId }),
+      });
+      setChangeTeacherTarget(null);
+      setTeacherSearch('');
+      await load();
+    } catch (e: any) {
+      if (Platform.OS === 'web') window.alert(e?.message || 'Failed to update teacher');
+      else Alert.alert('Error', e?.message || 'Failed to update teacher');
+    } finally {
+      setChangingTeacher(false);
+    }
+  };
 
   const downloadMasterExcel = async (examId: number, examName?: string, className?: string) => {
     try {
@@ -1350,9 +1372,23 @@ export default function TerminalExams() {
                                 {x.status === 'submitted' ? '✓ Submitted' : '⏳ Pending'}
                               </Text>
                             </View>
-                            <Text style={s.help}>
-                              {x.teacher_name || 'Unassigned'} • {x.status}
-                            </Text>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                              <Text style={s.help}>
+                                {x.teacher_name || 'Unassigned'} • {x.status}
+                              </Text>
+                              {admin && (
+                                <TouchableOpacity
+                                  onPress={(ev: any) => {
+                                    ev?.stopPropagation?.();
+                                    setTeacherSearch('');
+                                    setChangeTeacherTarget(x);
+                                  }}
+                                  style={{ backgroundColor: '#e0f2fe', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#7dd3fc' }}
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#0369a1' }}>✏️ Change Teacher</Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
                           </TouchableOpacity>
                         ))}
                       </View>
@@ -1406,6 +1442,46 @@ export default function TerminalExams() {
         )}
       </ScrollView>
       <ScrollNavigationButtons scrollRef={scrollRef} />
+      <Modal
+        visible={Boolean(changeTeacherTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setChangeTeacherTarget(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 12, width: '100%', maxWidth: 460, maxHeight: '80%', padding: 16 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>
+                ✏️ Change Teacher — {changeTeacherTarget?.subject_name}
+              </Text>
+              <TouchableOpacity onPress={() => setChangeTeacherTarget(null)}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#64748b' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={teacherSearch}
+              onChangeText={setTeacherSearch}
+              placeholder="Search teacher name..."
+              style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 10 }}
+            />
+            <ScrollView style={{ maxHeight: 320 }}>
+              {teachers
+                .filter(t => !teacherSearch.trim() || String(t.name || '').toLowerCase().includes(teacherSearch.trim().toLowerCase()))
+                .map(t => (
+                  <TouchableOpacity
+                    key={t.id}
+                    disabled={changingTeacher}
+                    onPress={() => void updateAssignedTeacher(Number(t.id))}
+                    style={{ paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+                  >
+                    <Text style={{ fontWeight: '700', color: '#0f172a' }}>{t.name}</Text>
+                    <Text style={{ fontSize: 12, color: '#64748b' }}>{t.subject || t.designation || ''}</Text>
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
