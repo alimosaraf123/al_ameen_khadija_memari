@@ -48,6 +48,38 @@ export default function TerminalExams() {
   const [uploadingExcel, setUploadingExcel] = useState<number | null>(null);
   const [editingExam, setEditingExam] = useState<any>(null);
   const [savingEditExam, setSavingEditExam] = useState(false);
+  const [editModalSize, setEditModalSize] = useState<{ width: number; height: number } | null>(null);
+  const editModalRef = useRef<any>(null);
+
+  const startResizeEditModal = (ev: any) => {
+    if (Platform.OS !== 'web') return;
+    ev?.preventDefault?.();
+    ev?.stopPropagation?.();
+    const el = editModalRef.current as any;
+    const rect = el?.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    const startW = rect ? rect.width : editModalSize?.width || 920;
+    const startH = rect ? rect.height : editModalSize?.height || 620;
+    const startX = ev?.clientX ?? 0;
+    const startY = ev?.clientY ?? 0;
+
+    const onMove = (moveEv: MouseEvent) => {
+      const dx = moveEv.clientX - startX;
+      const dy = moveEv.clientY - startY;
+      // Multiply by 2 if centered so the dragged corner tracks the cursor smoothly, or keep 1:1?
+      // Since the modal is centered in a flex container, growing width by 2*dx keeps the right edge under the cursor!
+      const nextW = Math.min(window.innerWidth - 20, Math.max(380, Math.round(startW + dx * 2)));
+      const nextH = Math.min(window.innerHeight - 20, Math.max(320, Math.round(startH + dy * 2)));
+      setEditModalSize({ width: nextW, height: nextH });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const openEditExam = (e: any) => {
     const subs = Array.isArray(e.subjects) && e.subjects.length
@@ -1490,20 +1522,44 @@ export default function TerminalExams() {
         visible={Boolean(editingExam)}
         transparent
         animationType="fade"
-        onRequestClose={() => !savingEditExam && setEditingExam(null)}
+        onRequestClose={() => {
+          if (!savingEditExam) {
+            setEditingExam(null);
+            setEditModalSize(null);
+          }
+        }}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
-          <View style={{ backgroundColor: '#fff', borderRadius: 14, width: '100%', maxWidth: 920, maxHeight: '90%', padding: 18 }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 10 }}>
+          <View
+            ref={editModalRef}
+            style={{
+              backgroundColor: '#fff',
+              borderRadius: 14,
+              width: editModalSize ? editModalSize.width : '100%',
+              maxWidth: editModalSize ? '98%' : 920,
+              height: editModalSize ? editModalSize.height : undefined,
+              maxHeight: editModalSize ? '96%' : '90%',
+              padding: 18,
+              position: 'relative',
+              overflow: 'hidden'
+            }}
+          >
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Text style={{ fontSize: 18, fontWeight: '900', color: '#173f68' }}>
                 ✏️ Edit Exam
               </Text>
-              <TouchableOpacity disabled={savingEditExam} onPress={() => setEditingExam(null)}>
+              <TouchableOpacity
+                disabled={savingEditExam}
+                onPress={() => {
+                  setEditingExam(null);
+                  setEditModalSize(null);
+                }}
+              >
                 <Text style={{ fontSize: 20, fontWeight: '800', color: '#64748b' }}>✕</Text>
               </TouchableOpacity>
             </View>
             {editingExam && (
-              <ScrollView style={{ maxHeight: 540 }}>
+              <ScrollView style={editModalSize ? { flex: 1 } : { maxHeight: 540 }}>
                 <Field
                   placeholder="Exam name"
                   value={editingExam.exam_name}
@@ -1626,7 +1682,10 @@ export default function TerminalExams() {
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
               <TouchableOpacity
                 disabled={savingEditExam}
-                onPress={() => setEditingExam(null)}
+                onPress={() => {
+                  setEditingExam(null);
+                  setEditModalSize(null);
+                }}
                 style={{ backgroundColor: '#e2e8f0', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 }}
               >
                 <Text style={{ color: '#334155', fontWeight: '800' }}>Cancel</Text>
@@ -1643,6 +1702,28 @@ export default function TerminalExams() {
                 )}
               </TouchableOpacity>
             </View>
+            {Platform.OS === 'web' && (
+              <div
+                onMouseDown={startResizeEditModal}
+                title="Drag to resize"
+                style={{
+                  position: 'absolute',
+                  right: 2,
+                  bottom: 2,
+                  width: 22,
+                  height: 22,
+                  cursor: 'nwse-resize',
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  justifyContent: 'flex-end',
+                  padding: 3,
+                  userSelect: 'none',
+                  zIndex: 50
+                }}
+              >
+                <span style={{ fontSize: 14, lineHeight: '14px', color: '#64748b', fontWeight: 900 }}>◢</span>
+              </div>
+            )}
           </View>
         </View>
       </Modal>
