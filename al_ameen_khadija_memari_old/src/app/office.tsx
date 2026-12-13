@@ -1589,6 +1589,7 @@ const RecordPanel = ({
           ['item', '▤ Item Wise Report'],
           ['date', '▦ Date Wise Report'],
           ['ledger', '▣ Item Ledger'],
+          ['consumption', '🍽️ Daily Stock Out & Headcount'],
         ].map(([k, l]) => (
           <TouchableOpacity
             key={k}
@@ -1742,7 +1743,241 @@ const RecordPanel = ({
           />
         </Panel>
       )}
+      {tab === 'consumption' && <DailyConsumptionPanel />}
     </>
+  );
+};
+
+const DailyConsumptionPanel = () => {
+  const todayStr = new Date().toLocaleDateString('en-CA');
+  const [mealDate, setMealDate] = useState(todayStr);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [summary, setSummary] = useState<any>(null);
+  const [guestInput, setGuestInput] = useState('0');
+  const [studentOverride, setStudentOverride] = useState('');
+  const [staffOverride, setStaffOverride] = useState('');
+  const [noteInput, setNoteInput] = useState('');
+
+  const loadSummary = async (targetDate = mealDate) => {
+    setLoading(true);
+    try {
+      const res = await api(`/api/services/dining/daily-summary?date=${encodeURIComponent(targetDate)}`);
+      setSummary(res);
+      const hc = res?.headcount || {};
+      setGuestInput(String(hc.guest_count ?? 0));
+      setStudentOverride(hc.student_count !== hc.auto_students ? String(hc.student_count ?? '') : '');
+      setStaffOverride(hc.staff_count !== hc.auto_staff ? String(hc.staff_count ?? '') : '');
+      setNoteInput(hc.note || '');
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Failed to load daily summary');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSummary(mealDate);
+  }, [mealDate]);
+
+  const saveHeadcount = async () => {
+    setSaving(true);
+    try {
+      await api('/api/services/dining/daily-headcount', {
+        method: 'POST',
+        body: JSON.stringify({
+          meal_date: mealDate,
+          guest_count: parseInt(guestInput, 10) || 0,
+          student_count: studentOverride.trim() === '' ? null : parseInt(studentOverride, 10) || 0,
+          staff_count: staffOverride.trim() === '' ? null : parseInt(staffOverride, 10) || 0,
+          note: noteInput.trim() || null,
+        }),
+      });
+      await loadSummary(mealDate);
+      Alert.alert('Saved', 'Headcount & per-person stock calculation updated.');
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Failed to save headcount');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const hc = summary?.headcount || {};
+  const itemsOut: any[] = Array.isArray(summary?.items_out) ? summary.items_out : [];
+  const totalDiners = Number(hc.total_diners || 0);
+
+  const formatPerPerson = (perPerson: number, unit: string) => {
+    if (!totalDiners) return '—';
+    const u = String(unit || '').toLowerCase();
+    if (u === 'kg' && perPerson > 0 && perPerson < 1) {
+      return `${(perPerson * 1000).toFixed(1)} gm / person`;
+    }
+    return `${perPerson.toFixed(2)} ${unit} / person`;
+  };
+
+  return (
+    <Panel title="🍽️ Daily Stock Out & Headcount (কত জনের জন্য কত স্টক আউট)">
+      <View style={[s.reportFilters, { alignItems: 'flex-end', marginBottom: 14 }]}>
+        <DatePickerField label="Select Date" value={mealDate} onChange={setMealDate} />
+        <TouchableOpacity
+          onPress={() => setMealDate(todayStr)}
+          style={[s.generate, { backgroundColor: '#0284c7' }]}
+        >
+          <Text style={s.white}>Today</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => void loadSummary(mealDate)}
+          style={[s.generate, { backgroundColor: '#1e293b' }]}
+        >
+          <Text style={s.white}>{loading ? 'Loading...' : '🔄 Refresh'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, alignItems: 'flex-start' }}>
+        {/* Left: Headcount Panel */}
+        <View
+          style={{
+            flex: 1,
+            minWidth: 290,
+            backgroundColor: '#f8fafc',
+            borderRadius: 12,
+            padding: 14,
+            borderWidth: 1,
+            borderColor: '#cbd5e1',
+          }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: '900', color: '#0f172a', marginBottom: 10 }}>
+            👥 আজ কারা খেয়েছে (Headcount — {mealDate})
+          </Text>
+
+          <View style={{ backgroundColor: '#eff6ff', borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#bfdbfe' }}>
+            <Text style={{ fontSize: 12, color: '#1e40af', fontWeight: '700' }}>মোট খেয়েছে (Total Diners)</Text>
+            <Text style={{ fontSize: 26, fontWeight: '900', color: '#1d4ed8', marginTop: 2 }}>
+              {totalDiners} জন
+            </Text>
+            <Text style={{ fontSize: 12, color: '#334155', marginTop: 4 }}>
+              Student: {hc.student_count ?? 0}  •  Staff: {hc.staff_count ?? 0}  •  Guest: {hc.guest_count ?? 0}
+            </Text>
+          </View>
+
+          <View style={{ gap: 8, marginBottom: 12 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b' }}>🎓 Hostel Students</Text>
+                <Text style={{ fontSize: 11, color: '#64748b' }}>
+                  Auto: {hc.active_students ?? 0} Active − {hc.students_on_gate_pass ?? 0} Gate Pass = {hc.auto_students ?? 0}
+                </Text>
+              </View>
+              <TextInput
+                value={studentOverride}
+                onChangeText={setStudentOverride}
+                placeholder={String(hc.auto_students ?? 0)}
+                keyboardType="numeric"
+                style={{ width: 90, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#fff', textAlign: 'right', fontWeight: '700' }}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b' }}>👩‍🏫 Residential Staff</Text>
+                <Text style={{ fontSize: 11, color: '#64748b' }}>
+                  Auto: {hc.auto_staff ?? 0} Residential Staff
+                </Text>
+              </View>
+              <TextInput
+                value={staffOverride}
+                onChangeText={setStaffOverride}
+                placeholder={String(hc.auto_staff ?? 0)}
+                keyboardType="numeric"
+                style={{ width: 90, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#fff', textAlign: 'right', fontWeight: '700' }}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b' }}>🧑 Guests</Text>
+                <Text style={{ fontSize: 11, color: '#64748b' }}>আজ কতজন অতিথি খেয়েছেন</Text>
+              </View>
+              <TextInput
+                value={guestInput}
+                onChangeText={setGuestInput}
+                placeholder="0"
+                keyboardType="numeric"
+                style={{ width: 90, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#fff', textAlign: 'right', fontWeight: '700' }}
+              />
+            </View>
+
+            <TextInput
+              value={noteInput}
+              onChangeText={setNoteInput}
+              placeholder="Note (e.g. Guest / Special meal)..."
+              style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#fff', fontSize: 12 }}
+            />
+          </View>
+
+          <TouchableOpacity
+            disabled={saving}
+            onPress={() => void saveHeadcount()}
+            style={{ backgroundColor: '#15803d', paddingVertical: 10, borderRadius: 8, alignItems: 'center' }}
+          >
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+              {saving ? 'Saving...' : '💾 Save Headcount'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Right: Parallel Stock Out List */}
+        <View
+          style={{
+            flex: 2,
+            minWidth: 340,
+            backgroundColor: '#fff',
+            borderRadius: 12,
+            padding: 14,
+            borderWidth: 1,
+            borderColor: '#cbd5e1',
+          }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: '900', color: '#0f172a', marginBottom: 10 }}>
+            📦 {mealDate} তারিখের Stock Out ও জনপ্রতি হিসাব
+          </Text>
+
+          {itemsOut.length === 0 ? (
+            <View style={{ padding: 24, alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 8 }}>
+              <Text style={{ color: '#64748b', fontSize: 14, fontWeight: '600' }}>
+                এই তারিখে ({mealDate}) এখনো কোনো Stock Out এন্ট্রি হয়নি।
+              </Text>
+            </View>
+          ) : (
+            <ScrollView horizontal>
+              <View style={s.table}>
+                <View style={[s.tr, s.th]}>
+                  {['Item Name', 'Stock Out', 'Total Diners', 'Per Person (জনপ্রতি)', 'Current Balance', 'Notes'].map(h => (
+                    <Text key={h} style={s.cellHead}>{h}</Text>
+                  ))}
+                </View>
+                {itemsOut.map((item: any) => (
+                  <View key={item.stock_id} style={s.tr}>
+                    <Text style={[s.cell, { fontWeight: '800', color: '#0f172a' }]}>{item.item_name}</Text>
+                    <Text style={[s.cell, { fontWeight: '800', color: '#b91c1c' }]}>
+                      {Number(item.total_out).toFixed(2)} {item.unit}
+                    </Text>
+                    <Text style={s.cell}>{totalDiners} জন</Text>
+                    <Text style={[s.cell, { fontWeight: '800', color: '#0369a1' }]}>
+                      {formatPerPerson(Number(item.per_person || 0), item.unit)}
+                    </Text>
+                    <Text style={s.cell}>
+                      {Number(item.current_quantity).toFixed(2)} {item.unit}
+                    </Text>
+                    <Text style={[s.cell, { color: '#64748b' }]}>{item.notes || '—'}</Text>
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          )}
+        </View>
+      </View>
+    </Panel>
   );
 };
 

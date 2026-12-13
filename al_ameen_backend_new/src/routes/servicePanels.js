@@ -311,6 +311,132 @@ router.delete('/dining/transactions/:id',auth,allow('super_admin'),asyncHandler(
     c.release();
   }
 }));
+
+const diningHeadcountReady = pool.query(`
+  CREATE TABLE IF NOT EXISTS dining_daily_headcount(
+    meal_date DATE PRIMARY KEY,
+    guest_count INT NOT NULL DEFAULT 0,
+    staff_count INT,
+    student_count INT,
+    note TEXT,
+    updated_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`);
+
+router.get('/dining/daily-summary',auth,allow('office','super_admin','admin'),asyncHandler(async(req,res)=>{
+  await schemaReady;
+  await diningHeadcountReady;
+  const rawDate = String(req.query.date || '').trim();
+  const dateParam = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+  const [activeStRes, gatePassRes, resStaffRes, savedRes, stockOutRes] = await Promise.all([
+    pool.query(`SELECT COUNT(*)::int AS cnt FROM students WHERE is_active = TRUE`),
+    pool.query(
+      `SELECT COUNT(DISTINCT gp.student_id)::int AS cnt
+       FROM student_gate_passes gp
+       JOIN students s ON s.id = gp.student_id
+       WHERE s.is_active = TRUE
+         AND gp.status IN ('pending', 'returned')
+         AND (gp.departure_at AT TIME ZONE 'Asia/Kolkata')::date <= $1::date
+         AND (gp.status = 'pending' OR (gp.returned_at AT TIME ZONE 'Asia/Kolkata')::date > $1::date)`,
+      [dateParam]
+    ).catch(() => ({ rows: [{ cnt: 0 }] })),
+    pool.query(`SELECT COUNT(*)::int AS cnt FROM teachers WHERE is_active = TRUE AND residential_type = 'Residential'`).catch(() => ({ rows: [{ cnt: 0 }] })),
+    pool.query(`SELECT guest_count, staff_count, student_count, note FROM dining_daily_headcount WHERE meal_date = $1::date`, [dateParam]),
+    pool.query(
+      `SELECT
+         s.id AS stock_id,
+         s.item_name,
+         s.unit,
+         s.current_quantity,
+         SUM(t.quantity)::numeric(12,2) AS total_out,
+         COUNT(t.id)::int AS tx_count,
+         STRING_AGG(NULLIF(TRIM(COALESCE(t.note, '')), ''), ' | ' ORDER BY t.id) AS notes
+       FROM dining_stock_transactions t
+       JOIN dining_stock s ON s.id = t.stock_id
+       WHERE t.transaction_type = 'out'
+         AND t.transaction_date = $1::date
+       GROUP BY s.id, s.item_name, s.unit, s.current_quantity
+       ORDER BY s.item_name`,
+      [dateParam]
+    )
+  ]);
+
+  const activeStudents = Number(activeStRes.rows[0]?.cnt || 0);
+  const studentsOnGatePass = Number(gatePassRes.rows[0]?.cnt || 0);
+  const autoStudents = Math.max(0, activeStudents - studentsOnGatePass);
+  const autoStaff = Number(resStaffRes.rows[0]?.cnt || 0);
+  const saved = savedRes.rows[0] || null;
+
+  const studentCount = saved && saved.student_count !== null && saved.student_count !== undefined ? Number(saved.student_count) : autoStudents;
+  const staffCount = saved && saved.staff_count !== null && saved.staff_count !== undefined ? Number(saved.staff_count) : autoStaff;
+  const guestCount = saved ? Number(saved.guest_count || 0) : 0;
+  const totalDiners = Math.max(0, studentCount + staffCount + guestCount);
+
+  const itemsOut = stockOutRes.rows.map(r => {
+    const totalOut = Number(r.total_out || 0);
+    const perPerson = totalDiners > 0 ? +(totalOut / totalDiners).toFixed(3) : 0;
+    return {
+      stock_id: r.stock_id,
+      item_name: r.item_name,
+      unit: r.unit,
+      current_quantity: Number(r.current_quantity || 0),
+      total_out: totalOut,
+      tx_count: Number(r.tx_count || 0),
+      notes: r.notes || '',
+      per_person: perPerson
+    };
+  });
+
+  res.json({
+    success: true,
+    date: dateParam,
+    headcount: {
+      active_students: activeStudents,
+      students_on_gate_pass: studentsOnGatePass,
+      auto_students: autoStudents,
+      auto_staff: autoStaff,
+      student_count: studentCount,
+      staff_count: staffCount,
+      guest_count: guestCount,
+      total_diners: totalDiners,
+      note: saved?.note || ''
+    },
+    items_out: itemsOut
+  });
+}));
+
+router.post('/dining/daily-headcount',auth,allow('office','super_admin','admin'),asyncHandler(async(req,res)=>{
+  await diningHeadcountReady;
+  const b = req.body || {};
+  const rawDate = String(b.meal_date || '').trim();
+  const dateParam = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+  const guestCount = Math.max(0, parseInt(b.guest_count, 10) || 0);
+  const staffCount = b.staff_count === '' || b.staff_count === null || b.staff_count === undefined ? null : Math.max(0, parseInt(b.staff_count, 10) || 0);
+  const studentCount = b.student_count === '' || b.student_count === null || b.student_count === undefined ? null : Math.max(0, parseInt(b.student_count, 10) || 0);
+  const note = b.note ? String(b.note).trim() : null;
+
+  await pool.query(
+    `INSERT INTO dining_daily_headcount(meal_date, guest_count, staff_count, student_count, note, updated_by, updated_at)
+     VALUES($1::date, $2, $3, $4, $5, $6, NOW())
+     ON CONFLICT(meal_date) DO UPDATE SET
+       guest_count = EXCLUDED.guest_count,
+       staff_count = EXCLUDED.staff_count,
+       student_count = EXCLUDED.student_count,
+       note = EXCLUDED.note,
+       updated_by = EXCLUDED.updated_by,
+       updated_at = NOW()`,
+    [dateParam, guestCount, staffCount, studentCount, note, req.user.userId]
+  );
+
+  res.json({ success: true, message: 'Daily headcount saved' });
+}));
 router.get('/library/status',auth,allow('library','super_admin','admin'),asyncHandler(async(req,res)=>{
   await schemaReady;
   const status=String(req.query.status||'issued'),search='%'+String(req.query.q||'').trim()+'%';
