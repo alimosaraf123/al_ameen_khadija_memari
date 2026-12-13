@@ -128,17 +128,26 @@ def read_answers_from_columns(gray, col_boxes, total_q=40):
             scores = []
             for frac in opt_fractions:
                 cx = int(bx + frac * bw)
-                roi = gray[max(0, cy-6):min(gray.shape[0], cy+6), max(0, cx-6):min(gray.shape[1], cx+6)]
-                scores.append(float(np.mean(roi)))
+                roi = gray[max(0, cy-8):min(gray.shape[0], cy+8), max(0, cx-8):min(gray.shape[1], cx+8)]
+                if roi.size == 0:
+                    scores.append(255.0)
+                else:
+                    # Use lower-half mean (darkest 45% pixels) so slight 2-4px shift or light ink still registers
+                    flat = np.sort(roi.ravel())
+                    k = max(1, int(len(flat) * 0.45))
+                    scores.append(float(np.mean(flat[:k])))
                 
             min_idx = int(np.argmin(scores))
             min_val = scores[min_idx]
             sorted_s = sorted(scores)
             diff = sorted_s[1] - min_val
+            bg_ref = sorted_s[-1]
+            darkness = bg_ref - min_val
+            second_darkness = bg_ref - sorted_s[1]
             
-            if min_val < 185 and diff >= 12.0:
+            if (min_val < 205 or darkness >= 22.0) and diff >= 10.0:
                 ans = ['A', 'B', 'C', 'D'][min_idx]
-            elif min_val < 185 and sorted_s[1] < 185 and (sorted_s[2] - sorted_s[1] >= 12.0):
+            elif second_darkness >= 22.0 and (sorted_s[2] - sorted_s[1] >= 10.0) and min_val < 205:
                 ans = 'DOUBLE'
             else:
                 ans = 'BLANK'
@@ -208,7 +217,7 @@ def evaluate_sheet(img_path, config):
             
     # 2. Answers Box & Answers
     col_boxes = locate_answers_boxes(img)
-    if not col_boxes or len(col_boxes) != 4:
+    if not col_boxes or len(col_boxes) not in (4, 5):
         # Fallback standard calibrated boxes
         col_boxes = [
             (30, 654, 150, 252),
