@@ -158,7 +158,10 @@ async function checkStudentCallingSchedule(studentId, regNo) {
      WHERE (student_id = $1 OR registration_no = $2)
        AND (started_at AT TIME ZONE 'Asia/Kolkata')::date =
            (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date
-       AND call_status IN ('completed', 'initiated')`,
+       AND (
+         call_status = 'completed'
+         OR (call_status = 'initiated' AND started_at > NOW() - INTERVAL '20 minutes')
+       )`,
     [student.id, student.registration_no]
   );
 

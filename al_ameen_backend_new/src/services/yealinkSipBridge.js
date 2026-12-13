@@ -348,6 +348,50 @@ function markParentAnswered(session, reason = 'voice_detected') {
   }
 }
 
+function hasActiveStudentCall(studentId) {
+  if (!studentId) return false;
+  for (const s of activeSessions.values()) {
+    if (s && s.studentId === studentId && s.state !== 'ENDED') {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function reserveStudentCallSlot(session) {
+  if (!session || !session.studentId || session.callLogId) return;
+  try {
+    const res = await pool.query(
+      `INSERT INTO hostel_call_logs (
+         student_id, student_name, registration_no, class_name,
+         contact_person, phone_number, call_status,
+         call_duration_seconds, max_allowed_seconds, is_emergency_call,
+         sim_slot, gateway_type, notes, started_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 'initiated', 0, $7, $8, $9, $10, $11, $12)
+       RETURNING id`,
+      [
+        session.studentId,
+        session.studentName,
+        session.regNo,
+        session.className,
+        session.relation || 'Pending Selection',
+        session.dialedNumber,
+        session.timeLimitSeconds || 480,
+        Boolean(session.isEmergency),
+        'SIM 1 (Port 2)',
+        'VG204O + CCL FCT',
+        'Call initiated',
+        session.startedAt || new Date()
+      ]
+    );
+    if (res.rows[0]?.id) {
+      session.callLogId = res.rows[0].id;
+    }
+  } catch (err) {
+    console.error('[Yealink SIP] Failed to reserve call slot:', err.message);
+  }
+}
+
 function beginWaitingForAnswer(session) {
   if (!session || session.waitingForAnswer || session.answeredAt) return;
   session.waitingForAnswer = true;
@@ -1284,6 +1328,20 @@ function startSipBridge() {
         }
 
         if (student) {
+          if (hasActiveStudentCall(student.id)) {
+            console.warn(`[Yealink SIP] Concurrent call blocked for student ${student.registration_no} (${student.student_name}): call already in progress`);
+            const tag = Math.floor(Math.random() * 1000000);
+            const busyResp =
+              `SIP/2.0 486 Busy Here\r\n` +
+              `Via: ${headers['via']}\r\n` +
+              `From: ${headers['from']}\r\n` +
+              `To: ${headers['to']};tag=${tag}\r\n` +
+              `Call-ID: ${headers['call-id']}\r\n` +
+              `CSeq: ${headers['cseq']}\r\n` +
+              `Content-Length: 0\r\n\r\n`;
+            serverSocket.send(Buffer.from(busyResp), rinfo.port, rinfo.address);
+            return;
+          }
           // Check schedule & weekly quota
           const check = await checkStudentCallingSchedule(student.id, student.registration_no);
           if (!check.allowed) {
@@ -1340,6 +1398,7 @@ function startSipBridge() {
 
             activeSessions.set(headers['call-id'], session);
             activeSessions.set(gwCallId, session);
+            await reserveStudentCallSlot(session);
 
             // Bind local Yealink RTP socket
             session.ylRtpSocket = dgram.createSocket('udp4');
@@ -1530,6 +1589,7 @@ function startSipBridge() {
 
       activeSessions.set(headers['call-id'], session);
       activeSessions.set(gwCallId, session);
+      await reserveStudentCallSlot(session);
 
       // Send INVITE to VG204O gateway on port 30004 with 0-prefixed number
       console.log(`[Yealink SIP] Routing call to VG204O (${GATEWAY_IP}:${GATEWAY_PORT}) for mobile: ${dialDigitsForGw} (original: ${mobileToCall})`);
@@ -1725,6 +1785,9 @@ async function endCallSession(session, reason = 'hangup') {
 }
 
 async function cleanupSession(session, reason) {
+  if (session.cleanedUp) return;
+  session.cleanedUp = true;
+
   if (session.timer) clearTimeout(session.timer);
   if (session.answerFallbackTimer) clearTimeout(session.answerFallbackTimer);
   if (session.ivrInterval) clearInterval(session.ivrInterval);
@@ -1742,42 +1805,77 @@ async function cleanupSession(session, reason) {
   activeSessions.delete(session.yealinkCallId);
   activeSessions.delete(session.gwCallId);
 
-  // Finalize call recording (if active) before saving log
-  const recordingUrl = await finalizeCallRecording(session);
-
-  // Save to database
+  // Compute and persist duration immediately BEFORE Cloudinary upload so rapid redials cannot bypass quota
   const actualDurationSec = session.answeredAt ? Math.round((Date.now() - session.answeredAt.getTime()) / 1000) : 0;
   const durationSec = Math.min(actualDurationSec, session.timeLimitSeconds || actualDurationSec);
   const status = durationSec > 0 ? 'completed' : (reason === 'cancel' ? 'cancelled' : 'missed');
+  const notesText = `Ended via ${reason}${session.optionKey ? ` (Dial ${session.optionKey})` : ''}`;
 
   console.log(`[Yealink SIP] Call finished: ${session.dialedNumber} | Duration: ${durationSec}s | Status: ${status}`);
 
   try {
-    await pool.query(
-      `INSERT INTO hostel_call_logs (
-         student_id, student_name, registration_no, class_name,
-         contact_person, phone_number, call_status,
-         call_duration_seconds, max_allowed_seconds, is_emergency_call,
-         sim_slot, gateway_type, recording_url, notes, started_at, ended_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())`,
-      [
-        session.studentId,
-        session.studentName,
-        session.regNo,
-        session.className,
-        session.relation || 'Guardian',
-        session.dialedNumber,
-        status,
-        durationSec,
-        session.timeLimitSeconds || 480,
-        Boolean(session.isEmergency),
-        'SIM 1 (Port 2)',
-        'VG204O + CCL FCT',
-        recordingUrl,
-        `Ended via ${reason}${session.optionKey ? ` (Dial ${session.optionKey})` : ''}`,
-        session.startedAt
-      ]
-    );
+    if (session.callLogId) {
+      await pool.query(
+        `UPDATE hostel_call_logs
+         SET contact_person = $1,
+             phone_number = $2,
+             call_status = $3,
+             call_duration_seconds = $4,
+             notes = $5,
+             ended_at = NOW()
+         WHERE id = $6`,
+        [
+          session.relation || 'Guardian',
+          session.dialedNumber,
+          status,
+          durationSec,
+          notesText,
+          session.callLogId
+        ]
+      );
+    }
+  } catch (err) {
+    console.error('[Yealink SIP] Failed to update call log:', err.message);
+  }
+
+  // Finalize call recording (if active) and attach URL
+  const recordingUrl = await finalizeCallRecording(session);
+
+  try {
+    if (session.callLogId) {
+      if (recordingUrl) {
+        await pool.query(
+          `UPDATE hostel_call_logs SET recording_url = $1 WHERE id = $2`,
+          [recordingUrl, session.callLogId]
+        );
+      }
+    } else {
+      await pool.query(
+        `INSERT INTO hostel_call_logs (
+           student_id, student_name, registration_no, class_name,
+           contact_person, phone_number, call_status,
+           call_duration_seconds, max_allowed_seconds, is_emergency_call,
+           sim_slot, gateway_type, recording_url, notes, started_at, ended_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())`,
+        [
+          session.studentId,
+          session.studentName,
+          session.regNo,
+          session.className,
+          session.relation || 'Guardian',
+          session.dialedNumber,
+          status,
+          durationSec,
+          session.timeLimitSeconds || 480,
+          Boolean(session.isEmergency),
+          'SIM 1 (Port 2)',
+          'VG204O + CCL FCT',
+          recordingUrl,
+          notesText,
+          session.startedAt
+        ]
+      );
+    }
   } catch (err) {
     console.error('[Yealink SIP] Failed to save call log:', err.message);
   }
