@@ -354,13 +354,43 @@ function beginWaitingForAnswer(session) {
   session.gw200Received = true;
   session.gwDialedAt = Date.now();
   session.nonRingSpeechFrames = 0;
-  console.log(`[Yealink SIP] Gateway connected (ringing/early media). Listening for parent pickup before starting talk timer...`);
+  session.studentSpeechFrames = 0;
+  session.gwSpeechSeen = false;
+  session.lastGwSpeechAt = 0;
+  console.log(`[Yealink SIP] Gateway connected (ringing/caller-tune). Waiting for two-way conversation before starting talk timer...`);
   session.answerFallbackTimer = setTimeout(() => {
     if (!session.answeredAt && (session.state === 'BRIDGED' || session.gw200Received)) {
-      console.log(`[Yealink SIP] No parent voice detected within 75s for ${session.regNo || session.dialedNumber}. Ending unanswered call without charging talk time.`);
+      console.log(`[Yealink SIP] No conversation detected within 75s for ${session.regNo || session.dialedNumber}. Ending unanswered call without charging talk time.`);
       endCallSession(session, 'no_answer');
     }
   }, 75000);
+}
+
+function detectStudentAudio(session, msg) {
+  if (!session || !session.waitingForAnswer || session.answeredAt) return;
+  if (!session.gwDialedAt || (Date.now() - session.gwDialedAt) < 4500) return;
+
+  const pcm = decodeRtpToPcm16(msg);
+  if (!pcm || pcm.length === 0) return;
+
+  let sumSq = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    sumSq += pcm[i] * pcm[i];
+  }
+  const meanEnergy = sumSq / pcm.length;
+  if (meanEnergy < 15000) {
+    session.studentSpeechFrames = Math.max(0, (session.studentSpeechFrames || 0) - 0.25);
+    return;
+  }
+
+  session.studentSpeechFrames = (session.studentSpeechFrames || 0) + 1;
+  if (
+    session.studentSpeechFrames >= 18 &&
+    session.gwSpeechSeen &&
+    Date.now() - (session.lastGwSpeechAt || 0) <= 10000
+  ) {
+    markParentAnswered(session, 'two_way_conversation');
+  }
 }
 
 function detectAnswerFromGatewayAudio(session, msg) {
@@ -393,10 +423,14 @@ function detectAnswerFromGatewayAudio(session, msg) {
     return;
   }
 
-  // Broadband speech / voice energy detected
+  // Non-ring audio from gateway (could be parent voice OR caller tune)
   session.nonRingSpeechFrames = (session.nonRingSpeechFrames || 0) + 1;
   if (session.nonRingSpeechFrames >= 8) {
-    markParentAnswered(session, 'voice_detected');
+    session.gwSpeechSeen = true;
+    session.lastGwSpeechAt = Date.now();
+    if ((session.studentSpeechFrames || 0) >= 18) {
+      markParentAnswered(session, 'two_way_conversation');
+    }
   }
 }
 
@@ -1344,6 +1378,7 @@ function startSipBridge() {
                     }
                   }
                 } else if (session.state === 'BRIDGED') {
+                  detectStudentAudio(session, msg);
                   pushAudioFrame(session, 'yl', msg);
                   if (session.gwRtpSocket && session.gwRtpRemotePort) {
                     session.gwRtpSocket.send(msg, session.gwRtpRemotePort, session.gwRtpRemoteIp);
@@ -1539,6 +1574,7 @@ function startSipBridge() {
           session.ylRtpSocket.on('message', (msg, remoteRinfo) => {
             session.ylRtpRemotePort = remoteRinfo.port;
             session.ylRtpRemoteIp = remoteRinfo.address;
+            detectStudentAudio(session, msg);
             pushAudioFrame(session, 'yl', msg);
             if (session.gwRtpSocket && session.gwRtpRemotePort) {
               session.gwRtpSocket.send(msg, session.gwRtpRemotePort, session.gwRtpRemoteIp);
