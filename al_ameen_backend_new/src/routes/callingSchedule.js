@@ -655,6 +655,115 @@ router.put('/:id/students', auth, staffRoles, asyncHandler(async (req, res) => {
   res.json({ success: true, schedule: result.rows[0] });
 }));
 
+const csvCell = (val) => {
+  const s = String(val ?? '').replace(/\r?\n/g, ' ');
+  return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+const normalizePhoneForGoogle = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `+91${digits.slice(1)}`;
+  return digits.length >= 7 ? digits : '';
+};
+
+/**
+ * GET /api/calling-schedules/export-google-contacts
+ * Export all active student calling numbers in Google Contacts CSV format
+ */
+router.get('/export-google-contacts', auth, staffRoles, asyncHandler(async (req, res) => {
+  const q = await pool.query(`
+    SELECT
+      s.id,
+      s.registration_no,
+      s.student_name,
+      s.class_name,
+      s.session_from,
+      s.session_to,
+      COALESCE(NULLIF(TRIM(c.father_mobile), ''), NULLIF(TRIM(s.father_mobile), ''), NULLIF(TRIM(s.guardian_mobile), '')) AS father_mobile,
+      COALESCE(NULLIF(TRIM(c.mother_mobile), ''), NULLIF(TRIM(s.mother_mobile), ''), NULLIF(TRIM(s.alternate_mobile), '')) AS mother_mobile,
+      c.guardian_1_mobile,
+      c.guardian_1_relation,
+      c.guardian_2_mobile,
+      c.guardian_2_relation,
+      c.guardian_3_mobile,
+      c.guardian_3_relation
+    FROM students s
+    LEFT JOIN student_guardian_contacts c ON c.student_id = s.id
+    WHERE s.is_active = TRUE
+    ORDER BY s.class_name, s.registration_no
+  `);
+
+  const headers = [
+    'Name',
+    'Given Name',
+    'Group Membership',
+    'Notes',
+    'Phone 1 - Type',
+    'Phone 1 - Value',
+    'Phone 2 - Type',
+    'Phone 2 - Value',
+    'Phone 3 - Type',
+    'Phone 3 - Value',
+    'Phone 4 - Type',
+    'Phone 4 - Value',
+    'Phone 5 - Type',
+    'Phone 5 - Value'
+  ];
+
+  const lines = [headers.map(csvCell).join(',')];
+
+  for (const r of q.rows) {
+    const rawPhones = [
+      ['Father', r.father_mobile],
+      ['Mother', r.mother_mobile],
+      [r.guardian_1_relation || 'Guardian 1', r.guardian_1_mobile],
+      [r.guardian_2_relation || 'Guardian 2', r.guardian_2_mobile],
+      [r.guardian_3_relation || 'Guardian 3', r.guardian_3_mobile]
+    ];
+
+    const seen = new Set();
+    const phones = [];
+    for (const [label, num] of rawPhones) {
+      const normalized = normalizePhoneForGoogle(num);
+      if (normalized && !seen.has(normalized)) {
+        seen.add(normalized);
+        phones.push([label, normalized]);
+      }
+    }
+
+    if (!phones.length) continue;
+
+    const displayName = `${r.registration_no} - ${r.student_name}${r.class_name ? ` (${r.class_name})` : ''}`;
+    const sessionStr = r.session_from && r.session_to ? `${r.session_from}-${r.session_to}` : '';
+    const notes = `Reg No: ${r.registration_no}${r.class_name ? ` | Class: ${r.class_name}` : ''}${sessionStr ? ` | Session: ${sessionStr}` : ''}`;
+
+    const row = [
+      displayName,
+      displayName,
+      'Al-Ameen Students ::: * myContacts',
+      notes
+    ];
+
+    for (let i = 0; i < 5; i++) {
+      if (phones[i]) {
+        row.push(phones[i][0], phones[i][1]);
+      } else {
+        row.push('', '');
+      }
+    }
+
+    lines.push(row.map(csvCell).join(','));
+  }
+
+  const csvBody = '\uFEFF' + lines.join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="al-ameen-google-contacts.csv"');
+  res.send(csvBody);
+}));
+
 router.getBoothSettings = getBoothSettings;
 router.isIncomingCallsEnabled = isIncomingCallsEnabled;
 router.isCallRecordingEnabled = isCallRecordingEnabled;

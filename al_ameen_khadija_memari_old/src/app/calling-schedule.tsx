@@ -231,6 +231,7 @@ export default function CallingScheduleScreen() {
   const [colDropdownSearch, setColDropdownSearch] = useState('');
   const [draftSelectedValues, setDraftSelectedValues] = useState<string[]>([]);
   const [exportingLogs, setExportingLogs] = useState(false);
+  const [exportingGoogleContacts, setExportingGoogleContacts] = useState(false);
 
   // Interactive IVR Dialer Simulator State
   const [dialRegNo, setDialRegNo] = useState('');
@@ -530,6 +531,42 @@ export default function CallingScheduleScreen() {
       Alert.alert('Download Error', err?.message || 'Failed to download Excel file.');
     } finally {
       setExportingLogs(false);
+    }
+  };
+
+  // Download Student Calling Numbers in Google Contacts CSV format
+  const handleExportGoogleContacts = async () => {
+    if (exportingGoogleContacts) return;
+    try {
+      setExportingGoogleContacts(true);
+      const base = getApiBase();
+      const token = await getToken();
+      if (Platform.OS === 'web') {
+        const res = await fetch(`${base}/api/calling-schedules/export-google-contacts`, {
+          method: 'GET',
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        });
+        if (!res.ok) {
+          throw new Error(`Export failed (${res.status})`);
+        }
+        const blob = await res.blob();
+        const blobUrl = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = 'al-ameen-google-contacts.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+      } else {
+        await Linking.openURL(`${base}/api/calling-schedules/export-google-contacts`);
+      }
+    } catch (err: any) {
+      Alert.alert('Download Error', err?.message || 'Failed to export Google Contacts CSV.');
+    } finally {
+      setExportingGoogleContacts(false);
     }
   };
 
@@ -1062,6 +1099,15 @@ export default function CallingScheduleScreen() {
               }}
             >
               <Text style={[styles.tabBtnText, activeTab === 'logs' && styles.activeTabText]}>Call Logs</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={exportingGoogleContacts}
+              onPress={handleExportGoogleContacts}
+              style={[styles.tabBtn, { backgroundColor: '#dcfce7', borderColor: '#86efac', borderWidth: 1 }]}
+            >
+              <Text style={[styles.tabBtnText, { color: '#166534' }]}>
+                {exportingGoogleContacts ? 'Exporting...' : '📇 Google Contacts CSV'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
