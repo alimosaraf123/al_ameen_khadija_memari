@@ -154,17 +154,28 @@ export default function Guardian() {
   }, [childData]);
 
   const openMonthlyFeePayment = async () => {
-    if (!student?.id) {
+    if (!student?.id && !student?.registration_no) {
       return Alert.alert('Fee Payment', 'Student information is not available.');
     }
 
+    const fallbackUrl = student?.registration_no
+      ? 'https://alameenmission.net/fee_payment/?reg=' + encodeURIComponent(String(student.registration_no).trim())
+      : '';
+
     try {
-      const result = await api('/api/guardians/student/' + student.id + '/fee-payment-link');
-      if (!result?.payment_url) {
+      let paymentUrl = fallbackUrl;
+      if (!paymentUrl && student?.id) {
+        const result = await api('/api/guardians/student/' + student.id + '/fee-payment-link');
+        paymentUrl =
+          result?.payment_url ||
+          (result?.payment_path ? API_BASE + result.payment_path : '') ||
+          '';
+      }
+      if (!paymentUrl) {
         throw new Error('Fee payment link could not be created.');
       }
-      if (Platform.OS === 'web') await Linking.openURL(result.payment_url);
-      else await WebBrowser.openBrowserAsync(result.payment_url);
+      if (Platform.OS === 'web') await Linking.openURL(paymentUrl);
+      else await WebBrowser.openBrowserAsync(paymentUrl);
     } catch (e: any) {
       Alert.alert('Fee Payment', e.message || 'Unable to open the fee payment page.');
     }
