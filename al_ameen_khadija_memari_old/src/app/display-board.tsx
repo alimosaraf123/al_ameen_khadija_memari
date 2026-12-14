@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, Touch
 import { getApiBase, imageUrl } from '../lib/api';
 
 type BoardData = any;
-const POLL_MS = 5_000;
+const POLL_MS = 20_000;
 
 const timeText = () => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).format(new Date());
 
