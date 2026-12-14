@@ -667,6 +667,28 @@ router.get('/dashboard-overview', auth, allow('super_admin', 'admin', 'teacher',
   `)).rows;
   const actionHistoryAudit = recentAuditRows.map(formatAuditItem);
 
+  const securityAlertRows = (await pool.query(`
+    SELECT a.id, a.user_id, a.details, a.created_at, a.ip_address,
+           COALESCE(u.full_name, u.login_id, 'Guardian') as reported_by
+    FROM admin_audit_logs a
+    LEFT JOIN users u ON u.id = a.user_id
+    WHERE a.path = '/api/guardians/security-alert'
+      AND a.created_at > NOW() - INTERVAL '7 days'
+    ORDER BY a.created_at DESC
+    LIMIT 10
+  `)).rows.map(r => {
+    let parsed = {};
+    try { parsed = typeof r.details === 'string' ? JSON.parse(r.details) : (r.details || {}); } catch {}
+    return {
+      id: r.id,
+      reported_by: r.reported_by,
+      blocked_url: parsed.blocked_url || '',
+      registration_no: parsed.registration_no || '',
+      reason: parsed.reason || 'Untrusted payment URL blocked',
+      created_at: r.created_at
+    };
+  });
+
   res.json({
     success: true,
     today: todayStr,
@@ -677,7 +699,8 @@ router.get('/dashboard-overview', auth, allow('super_admin', 'admin', 'teacher',
     staffAttendance: attendanceRows,
     missingStudentDocs,
     missingStaffDocs,
-    actionHistoryAudit
+    actionHistoryAudit,
+    securityAlerts: securityAlertRows
   });
 }));
 

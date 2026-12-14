@@ -389,6 +389,7 @@ export default function Dashboard() {
     missingStudentDocs: [],
     missingStaffDocs: [],
     actionHistoryAudit: [],
+    securityAlerts: [],
   });
   const [refreshCountdown, setRefreshCountdown] = useState(15 * 60); // 15 minutes auto-refresh
 
@@ -849,6 +850,36 @@ export default function Dashboard() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {Array.isArray(stats.securityAlerts) && stats.securityAlerts.length > 0 && (
+          <View
+            style={{
+              backgroundColor: '#fef2f2',
+              borderColor: '#ef4444',
+              borderWidth: 1.5,
+              borderRadius: 12,
+              padding: 14,
+              marginBottom: 14,
+            }}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={{ fontSize: 15, fontWeight: '900', color: '#991b1b' }}>
+                🚨 Security Alert: Untrusted Payment Link Blocked ({stats.securityAlerts.length})
+              </Text>
+              <TouchableOpacity
+                onPress={() => router.push('/audit-log' as any)}
+                style={{ backgroundColor: '#dc2626', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
+              >
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>View Audit Log →</Text>
+              </TouchableOpacity>
+            </View>
+            {stats.securityAlerts.slice(0, 3).map((al: any) => (
+              <Text key={al.id} style={{ fontSize: 12.5, color: '#7f1d1d', marginTop: 3 }}>
+                • Reg: {al.registration_no || 'N/A'} | Blocked URL: {al.blocked_url || 'Unknown'} ({formatKolkataTimestamp(al.created_at)})
+              </Text>
+            ))}
+          </View>
+        )}
 
         {/* ============================================================== */}
         {/* MISSION STATUS (FOR NOORSABA, NASMIN, MASEMA & STAFF MEMBERS)  */}

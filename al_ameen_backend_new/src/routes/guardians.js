@@ -152,6 +152,28 @@ router.get(
   })
 );
 
+router.post(
+  '/security-alert',
+  auth,
+  allow('guardian', 'admin', 'super_admin'),
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+    const details = JSON.stringify({
+      alert_type: 'PAYMENT_URL_TAMPERED',
+      blocked_url: String(b.blocked_url || '').slice(0, 500),
+      registration_no: String(b.registration_no || '').slice(0, 60),
+      student_id: b.student_id || null,
+      reason: String(b.reason || 'Untrusted payment URL blocked').slice(0, 200),
+    });
+    await pool.query(
+      `INSERT INTO admin_audit_logs (user_id, role, method, path, status_code, details, ip_address)
+       VALUES ($1, $2, 'SECURITY', '/api/guardians/security-alert', 403, $3, $4)`,
+      [req.user.userId, req.user.role, details, req.ip || null]
+    ).catch(() => {});
+    res.json({ success: true });
+  })
+);
+
 router.get(
   '/student/:studentId/fee-receipt-link',
   auth,

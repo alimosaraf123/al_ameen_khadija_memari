@@ -188,6 +188,15 @@ export default function Guardian() {
         throw new Error('Fee payment link could not be created.');
       }
       if (!isTrustedPaymentUrl(paymentUrl)) {
+        void api('/api/guardians/security-alert', {
+          method: 'POST',
+          body: JSON.stringify({
+            blocked_url: paymentUrl,
+            registration_no: student?.registration_no,
+            student_id: student?.id,
+            reason: 'Untrusted payment URL blocked on Guardian panel',
+          }),
+        }).catch(() => {});
         throw new Error('Security Alert: Blocked untrusted payment URL. Only official alameenmission.net links are allowed.');
       }
       if (Platform.OS === 'web') await Linking.openURL(paymentUrl);
