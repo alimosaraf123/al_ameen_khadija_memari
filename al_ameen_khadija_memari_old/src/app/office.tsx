@@ -1762,7 +1762,7 @@ const DailyConsumptionPanel = () => {
   const loadSummary = async (targetDate = mealDate) => {
     setLoading(true);
     try {
-      const res = await api(`/api/services/dining/daily-summary?date=${encodeURIComponent(targetDate)}`);
+      const res = await api(`/api/service-panels/dining/daily-summary?date=${encodeURIComponent(targetDate)}`);
       setSummary(res);
       const hc = res?.headcount || {};
       setGuestInput(String(hc.guest_count ?? 0));
@@ -1783,7 +1783,7 @@ const DailyConsumptionPanel = () => {
   const saveHeadcount = async () => {
     setSaving(true);
     try {
-      await api('/api/services/dining/daily-headcount', {
+      await api('/api/service-panels/dining/daily-headcount', {
         method: 'POST',
         body: JSON.stringify({
           meal_date: mealDate,
