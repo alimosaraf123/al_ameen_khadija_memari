@@ -1879,9 +1879,11 @@ const DailyConsumptionPanel = () => {
 
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b' }}>👩‍🏫 Residential Staff</Text>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b' }}>👩‍🏫 Teachers & Staff</Text>
                 <Text style={{ fontSize: 11, color: '#64748b' }}>
-                  Auto: {hc.auto_staff ?? 0} Residential Staff
+                  {hc.staff_source === 'attendance'
+                    ? `Auto: ${hc.auto_staff ?? 0} Present (Staff Attendance)`
+                    : `Auto: ${hc.auto_staff ?? 0} Residential Staff`}
                 </Text>
               </View>
               <TextInput

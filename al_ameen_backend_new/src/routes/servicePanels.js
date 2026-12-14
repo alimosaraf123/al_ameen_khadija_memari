@@ -332,7 +332,7 @@ router.get('/dining/daily-summary',auth,allow('office','super_admin','admin'),as
     ? rawDate
     : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-  const [activeStRes, gatePassRes, resStaffRes, savedRes, stockOutRes] = await Promise.all([
+  const [activeStRes, gatePassRes, staffAttRes, resStaffRes, savedRes, stockOutRes] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS cnt FROM students WHERE is_active = TRUE`),
     pool.query(
       `SELECT COUNT(DISTINCT gp.student_id)::int AS cnt
@@ -342,6 +342,10 @@ router.get('/dining/daily-summary',auth,allow('office','super_admin','admin'),as
          AND gp.status IN ('pending', 'returned')
          AND (gp.departure_at AT TIME ZONE 'Asia/Kolkata')::date <= $1::date
          AND (gp.status = 'pending' OR (gp.returned_at AT TIME ZONE 'Asia/Kolkata')::date > $1::date)`,
+      [dateParam]
+    ).catch(() => ({ rows: [{ cnt: 0 }] })),
+    pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM staff_attendance WHERE attendance_date = $1::date AND LOWER(TRIM(status)) = 'present'`,
       [dateParam]
     ).catch(() => ({ rows: [{ cnt: 0 }] })),
     pool.query(`SELECT COUNT(*)::int AS cnt FROM teachers WHERE is_active = TRUE AND residential_type = 'Residential'`).catch(() => ({ rows: [{ cnt: 0 }] })),
@@ -368,7 +372,10 @@ router.get('/dining/daily-summary',auth,allow('office','super_admin','admin'),as
   const activeStudents = Number(activeStRes.rows[0]?.cnt || 0);
   const studentsOnGatePass = Number(gatePassRes.rows[0]?.cnt || 0);
   const autoStudents = Math.max(0, activeStudents - studentsOnGatePass);
-  const autoStaff = Number(resStaffRes.rows[0]?.cnt || 0);
+  const staffAttCount = Number(staffAttRes.rows[0]?.cnt || 0);
+  const residentialStaffCount = Number(resStaffRes.rows[0]?.cnt || 0);
+  const autoStaff = staffAttCount > 0 ? staffAttCount : residentialStaffCount;
+  const staffSource = staffAttCount > 0 ? 'attendance' : 'residential';
   const saved = savedRes.rows[0] || null;
 
   const studentCount = saved && saved.student_count !== null && saved.student_count !== undefined ? Number(saved.student_count) : autoStudents;
@@ -399,6 +406,7 @@ router.get('/dining/daily-summary',auth,allow('office','super_admin','admin'),as
       students_on_gate_pass: studentsOnGatePass,
       auto_students: autoStudents,
       auto_staff: autoStaff,
+      staff_source: staffSource,
       student_count: studentCount,
       staff_count: staffCount,
       guest_count: guestCount,
