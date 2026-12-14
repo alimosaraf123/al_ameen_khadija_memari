@@ -153,6 +153,19 @@ export default function Guardian() {
     return () => { cancelled = true; };
   }, [childData]);
 
+  const isTrustedPaymentUrl = (rawUrl: string): boolean => {
+    try {
+      const u = new URL(rawUrl);
+      return (
+        u.protocol === 'https:' &&
+        (u.hostname === 'alameenmission.net' || u.hostname === 'www.alameenmission.net') &&
+        u.pathname.startsWith('/fee_payment')
+      );
+    } catch {
+      return false;
+    }
+  };
+
   const openMonthlyFeePayment = async () => {
     if (!student?.id && !student?.registration_no) {
       return Alert.alert('Fee Payment', 'Student information is not available.');
@@ -173,6 +186,9 @@ export default function Guardian() {
       }
       if (!paymentUrl) {
         throw new Error('Fee payment link could not be created.');
+      }
+      if (!isTrustedPaymentUrl(paymentUrl)) {
+        throw new Error('Security Alert: Blocked untrusted payment URL. Only official alameenmission.net links are allowed.');
       }
       if (Platform.OS === 'web') await Linking.openURL(paymentUrl);
       else await WebBrowser.openBrowserAsync(paymentUrl);
@@ -795,6 +811,23 @@ export default function Guardian() {
               >
                 <Text style={styles.primaryLinkText}>Pay Monthly Fees</Text>
               </TouchableOpacity>
+
+              <View
+                style={{
+                  backgroundColor: '#f0fdf4',
+                  borderColor: '#bbf7d0',
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <Text style={{ fontSize: 12, color: '#166534', fontWeight: '700', lineHeight: 17 }}>
+                  🔒 নিরাপত্তা নির্দেশনা: পেমেন্ট করার আগে ব্রাউজারের লিংক অবশ্যই{' '}
+                  <Text style={{ fontWeight: '900' }}>https://alameenmission.net</Text> এবং স্টুডেন্টের নাম ও Reg No. ({student.registration_no}) মিলিয়ে নিন।
+                </Text>
+              </View>
 
               <TouchableOpacity
                 style={styles.secondaryLink}
