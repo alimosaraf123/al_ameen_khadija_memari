@@ -834,7 +834,8 @@ export default function Guardian() {
               >
                 <Text style={{ fontSize: 12, color: '#166534', fontWeight: '700', lineHeight: 17 }}>
                   🔒 নিরাপত্তা নির্দেশনা: পেমেন্ট করার আগে ব্রাউজারের লিংক অবশ্যই{' '}
-                  <Text style={{ fontWeight: '900' }}>https://alameenmission.net</Text> এবং স্টুডেন্টের নাম ও Reg No. ({student.registration_no}) মিলিয়ে নিন।
+                  <Text style={{ fontWeight: '900' }}>https://alameenmission.net</Text> এবং স্টুডেন্টের নাম ও Reg No. ({student.registration_no}) মিলিয়ে নিন।{'\n'}
+                  🏦 <Text style={{ fontWeight: '900' }}>Banking name: ALAMEEN MISSION TRUST</Text> দেখাবে — এটি নিশ্চিত হয়ে পেমেন্ট করুন।
                 </Text>
               </View>
 
