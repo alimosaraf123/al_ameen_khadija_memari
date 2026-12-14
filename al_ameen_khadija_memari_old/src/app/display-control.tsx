@@ -158,6 +158,74 @@ const initial = {
   weekly_exam_items: [] as WeeklyItem[],
 };
 
+const TIME_PICKER_OPTIONS: { value: string; label: string }[] = (() => {
+  const opts: { value: string; label: string }[] = [{ value: 'off', label: 'Off' }];
+  for (let h = 0; h < 24; h++) {
+    for (let m = 0; m < 60; m += 15) {
+      const hh = String(h).padStart(2, '0');
+      const mm = String(m).padStart(2, '0');
+      const val = `${hh}:${mm}`;
+      const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+      const ampm = h < 12 ? 'AM' : 'PM';
+      opts.push({ value: val, label: `${String(h12).padStart(2, '0')}:${mm} ${ampm} (${val})` });
+    }
+  }
+  return opts;
+})();
+
+const TimeSelect = ({
+  value,
+  onChange,
+  placeholder = '06:00',
+  style,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  style?: any;
+}) => {
+  const current = String(value || '').trim();
+  if (Platform.OS === 'web') {
+    const options = TIME_PICKER_OPTIONS.some(o => o.value === current) || !current
+      ? TIME_PICKER_OPTIONS
+      : [{ value: current, label: current }, ...TIME_PICKER_OPTIONS];
+    return (
+      <View style={[{ flex: 1, minWidth: 130 }, style]}>
+        <select
+          value={current || placeholder}
+          onChange={(e: any) => onChange(e.target.value)}
+          style={{
+            width: '100%',
+            padding: '10px 12px',
+            borderRadius: 7,
+            border: '1px solid #cbd5e1',
+            backgroundColor: '#ffffff',
+            fontSize: 15,
+            fontWeight: '600',
+            color: '#0f172a',
+            cursor: 'pointer',
+            outline: 'none',
+          }}
+        >
+          {options.map(o => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </View>
+    );
+  }
+  return (
+    <TextInput
+      value={current}
+      onChangeText={onChange}
+      style={[s.input, s.time, style]}
+      placeholder={placeholder}
+    />
+  );
+};
+
 export default function DisplayControl() {
   const router = useRouter();
   const [settings, setSettings] = useState<any>(initial);
@@ -708,24 +776,22 @@ export default function DisplayControl() {
               </TouchableOpacity>
             </View>
             <View style={s.timeRow}>
-              <TextInput
+              <TimeSelect
                 value={settings[start] || ''}
-                onChangeText={v => {
+                onChange={v => {
                   const next = { ...settingsRef.current, [start]: v };
                   settingsRef.current = next;
                   setSettings(next);
                 }}
-                style={[s.input, s.time]}
                 placeholder="06:00"
               />
-              <TextInput
+              <TimeSelect
                 value={settings[end] || ''}
-                onChangeText={v => {
+                onChange={v => {
                   const next = { ...settingsRef.current, [end]: v };
                   settingsRef.current = next;
                   setSettings(next);
                 }}
-                style={[s.input, s.time]}
                 placeholder="13:00"
               />
             </View>
@@ -787,16 +853,14 @@ export default function DisplayControl() {
                 </>
               )}
               <View style={s.timeRow}>
-                <TextInput
+                <TimeSelect
                   value={n.start_time || ''}
-                  onChangeText={v => updateNotice(n.id, 'start_time', v)}
-                  style={[s.input, s.time]}
+                  onChange={v => updateNotice(n.id, 'start_time', v)}
                   placeholder="06:00"
                 />
-                <TextInput
+                <TimeSelect
                   value={n.end_time || ''}
-                  onChangeText={v => updateNotice(n.id, 'end_time', v)}
-                  style={[s.input, s.time]}
+                  onChange={v => updateNotice(n.id, 'end_time', v)}
                   placeholder="23:00"
                 />
               </View>
@@ -921,24 +985,22 @@ export default function DisplayControl() {
         </View>
 
         <View style={s.timeRow}>
-          <TextInput
+          <TimeSelect
             value={settings.weekly_start_time || ''}
-            onChangeText={v => {
+            onChange={v => {
               const next = { ...settingsRef.current, weekly_start_time: v };
               settingsRef.current = next;
               setSettings(next);
             }}
-            style={[s.input, s.time]}
             placeholder="06:00"
           />
-          <TextInput
+          <TimeSelect
             value={settings.weekly_end_time || ''}
-            onChangeText={v => {
+            onChange={v => {
               const next = { ...settingsRef.current, weekly_end_time: v };
               settingsRef.current = next;
               setSettings(next);
             }}
-            style={[s.input, s.time]}
             placeholder="13:00"
           />
         </View>
@@ -1226,20 +1288,18 @@ export default function DisplayControl() {
         </View>
         {!isOff && (
           <View style={s.row}>
-            <TextInput
-              style={[s.input, s.half]}
+            <TimeSelect
               value={settings.seating_start_time || '06:00'}
-              onChangeText={v => {
+              onChange={v => {
                 const n = { ...settingsRef.current, seating_start_time: v };
                 settingsRef.current = n;
                 setSettings(n);
               }}
               placeholder="06:00"
             />
-            <TextInput
-              style={[s.input, s.half]}
+            <TimeSelect
               value={settings.seating_end_time || '13:00'}
-              onChangeText={v => {
+              onChange={v => {
                 const n = { ...settingsRef.current, seating_end_time: v };
                 settingsRef.current = n;
                 setSettings(n);
@@ -1300,24 +1360,22 @@ export default function DisplayControl() {
         </View>
 
         <View style={s.timeRow}>
-          <TextInput
+          <TimeSelect
             value={settings.result_start_time || ''}
-            onChangeText={v => {
+            onChange={v => {
               const next = { ...settingsRef.current, result_start_time: v };
               settingsRef.current = next;
               setSettings(next);
             }}
-            style={[s.input, s.time]}
             placeholder="06:00"
           />
-          <TextInput
+          <TimeSelect
             value={settings.result_end_time || ''}
-            onChangeText={v => {
+            onChange={v => {
               const next = { ...settingsRef.current, result_end_time: v };
               settingsRef.current = next;
               setSettings(next);
             }}
-            style={[s.input, s.time]}
             placeholder="13:00"
           />
         </View>
