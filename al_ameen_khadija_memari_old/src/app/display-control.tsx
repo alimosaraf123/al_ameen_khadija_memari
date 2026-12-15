@@ -24,6 +24,7 @@ const MODES = [
   ['weekly_exam', 'Weekly Test'],
   ['result', 'Result'],
   ['seating_arrangement', 'Seating Arrangement'],
+  ['video', '🎬 VDO'],
 ] as const;
 
 export interface WeeklyItem {
@@ -155,6 +156,7 @@ const initial = {
   result_exam_id: null,
   weekly_result_batch_id: null,
   display_notices: [] as any[],
+  display_videos: [] as any[],
   weekly_exam_items: [] as WeeklyItem[],
 };
 
@@ -236,6 +238,12 @@ export default function DisplayControl() {
   const [weeklyItems, setWeeklyItems] = useState<WeeklyItem[]>([
     { class_name: '', subject: '', time: '', from_time: '', to_time: '', full_marks: '', syllabus: '' },
   ]);
+  const [videoTitle, setVideoTitle] = useState('');
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [videoSourceType, setVideoSourceType] = useState<'youtube' | 'facebook' | 'file'>('youtube');
+  const [videoStartTime, setVideoStartTime] = useState('06:00');
+  const [videoEndTime, setVideoEndTime] = useState('23:00');
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const weeklyItemsRef = useRef<WeeklyItem[]>(weeklyItems);
   const [showBulkText, setShowBulkText] = useState(false);
 
@@ -739,6 +747,31 @@ export default function DisplayControl() {
           </View>
           <Text style={s.help}>
             Rooms Loaded: {Array.isArray(settings.seating_rooms) ? settings.seating_rooms.length : 0}
+          </Text>
+        </View>
+
+        <View style={s.dashCard}>
+          <View style={s.dashCardHeader}>
+            <Text style={s.dashCardTitle}>6. VDO (Video Display)</Text>
+            <TouchableOpacity onPress={() => changeMode('video')} style={s.dashActionBtn}>
+              <Text style={s.dashActionBtnText}>Manage Videos →</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={s.dashRow}>
+            <Text style={s.dashItemLabel}>Active Videos:</Text>
+            <View style={s.dashStatusGroup}>
+              <Text style={s.dashTimeText}>
+                {(Array.isArray(settings.display_videos) ? settings.display_videos.filter((v: any) => v.active !== false).length : 0)} Active
+              </Text>
+              <View style={[s.badge, (Array.isArray(settings.display_videos) && settings.display_videos.some((v: any) => v.active !== false)) ? s.badgeOn : s.badgeOff]}>
+                <Text style={s.badgeText}>
+                  {(Array.isArray(settings.display_videos) && settings.display_videos.some((v: any) => v.active !== false)) ? 'ON' : 'OFF'}
+                </Text>
+              </View>
+            </View>
+          </View>
+          <Text style={s.help}>
+            YouTube, Facebook ও আপলোড করা ভিডিও শেষ না হওয়া পর্যন্ত রোটেট হবে না।
           </Text>
         </View>
       </View>
@@ -1344,6 +1377,212 @@ export default function DisplayControl() {
     );
   };
 
+  const detectVideoSource = (url: string, fallback: 'youtube' | 'facebook' | 'file') => {
+    if (/youtube\.com|youtu\.be/i.test(url)) return 'youtube';
+    if (/facebook\.com|fb\.watch/i.test(url)) return 'facebook';
+    return fallback;
+  };
+
+  const uploadVideoFile = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: 'video/*',
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      setUploadingVideo(true);
+      const form = new FormData();
+      if (Platform.OS === 'web') {
+        const fileObj = (asset as any).file;
+        if (fileObj) {
+          form.append('video', fileObj);
+        } else {
+          const blob = await fetch(asset.uri).then(r => r.blob());
+          form.append('video', blob, asset.name || 'video.mp4');
+        }
+      } else {
+        form.append('video', { uri: asset.uri, name: asset.name || 'video.mp4', type: asset.mimeType || 'video/mp4' } as any);
+      }
+      const res = await api('/api/display-board/upload-video', { method: 'POST', body: form });
+      if (res?.url) {
+        setVideoUrlInput(res.url);
+        setVideoSourceType('file');
+        if (!videoTitle.trim() && asset.name) {
+          setVideoTitle(asset.name.replace(/\.[^.]+$/, ''));
+        }
+        Alert.alert('Uploaded', 'Video uploaded! Click "Add Video & Save" to publish it to the projector.');
+      }
+    } catch (e: any) {
+      Alert.alert('Upload Failed', e?.message || 'Could not upload video file.');
+    } finally {
+      setUploadingVideo(false);
+    }
+  };
+
+  const addVideoItem = async () => {
+    const cleanUrl = videoUrlInput.trim();
+    if (!cleanUrl) {
+      return Alert.alert('Video Required', 'Please paste a YouTube/Facebook link or upload a video file.');
+    }
+    const newVideo = {
+      id: `vdo-${Date.now()}`,
+      title: videoTitle.trim(),
+      source_type: detectVideoSource(cleanUrl, videoSourceType),
+      url: cleanUrl,
+      start_time: videoStartTime || '00:00',
+      end_time: videoEndTime || '23:59',
+      active: true,
+    };
+    const nextList = [...(Array.isArray(settingsRef.current.display_videos) ? settingsRef.current.display_videos : []), newVideo];
+    const next = { ...settingsRef.current, display_videos: nextList };
+    settingsRef.current = next;
+    setSettings(next);
+    setVideoTitle('');
+    setVideoUrlInput('');
+    await save(next);
+    Alert.alert('Saved', 'Video added to Projector Display!');
+  };
+
+  const updateVideoField = (id: string, key: string, value: any) => {
+    const nextList = (settingsRef.current.display_videos || []).map((v: any) =>
+      v.id === id ? { ...v, [key]: value } : v
+    );
+    const next = { ...settingsRef.current, display_videos: nextList };
+    settingsRef.current = next;
+    setSettings(next);
+  };
+
+  const toggleVideoActive = async (id: string) => {
+    const nextList = (settingsRef.current.display_videos || []).map((v: any) =>
+      v.id === id ? { ...v, active: v.active === false } : v
+    );
+    const next = { ...settingsRef.current, display_videos: nextList };
+    settingsRef.current = next;
+    setSettings(next);
+    await save(next);
+  };
+
+  const removeVideoItem = async (id: string) => {
+    const nextList = (settingsRef.current.display_videos || []).filter((v: any) => v.id !== id);
+    const next = { ...settingsRef.current, display_videos: nextList };
+    settingsRef.current = next;
+    setSettings(next);
+    await save(next);
+  };
+
+  const renderVideo = () => {
+    const videos: any[] = Array.isArray(settings.display_videos) ? settings.display_videos : [];
+    return (
+      <>
+        <Text style={s.label}>🎬 Projector Videos ({videos.length})</Text>
+        <Text style={s.help}>
+          YouTube লিংক, Facebook ভিডিও লিংক অথবা কম্পিউটার থেকে ভিডিও ফাইল আপলোড করুন। ভিডিও সম্পূর্ণ শেষ না হওয়া পর্যন্ত প্রজেক্টর অন্য স্লাইডে রোটেট হবে না।
+        </Text>
+
+        {videos.map((v: any) => (
+          <View key={v.id} style={[s.noticeCard, v.active === false && s.dim]}>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Text style={s.strong}>{v.title || 'Untitled Video'}</Text>
+                <View style={{ backgroundColor: v.source_type === 'youtube' ? '#fee2e2' : v.source_type === 'facebook' ? '#dbeafe' : '#dcfce7', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: v.source_type === 'youtube' ? '#b91c1c' : v.source_type === 'facebook' ? '#1d4ed8' : '#166534' }}>
+                    {v.source_type === 'youtube' ? 'YouTube' : v.source_type === 'facebook' ? 'Facebook' : 'Uploaded Video'}
+                  </Text>
+                </View>
+              </View>
+              <Text numberOfLines={1} style={[s.help, { marginBottom: 6 }]}>{v.url}</Text>
+              <View style={s.timeRow}>
+                <TimeSelect value={v.start_time || '00:00'} onChange={val => updateVideoField(v.id, 'start_time', val)} placeholder="00:00" />
+                <TimeSelect value={v.end_time || '23:59'} onChange={val => updateVideoField(v.id, 'end_time', val)} placeholder="23:59" />
+              </View>
+            </View>
+            <View style={s.actions}>
+              <TouchableOpacity
+                disabled={busy}
+                onPress={() => void toggleVideoActive(v.id)}
+                style={v.active === false ? s.off : s.on}
+              >
+                <Text style={s.white}>{v.active === false ? 'Off' : 'On'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={busy}
+                onPress={() => void removeVideoItem(v.id)}
+                style={s.remove}
+              >
+                <Text style={{ color: '#b91c1c', fontWeight: '900', fontSize: 12 }}>Remove</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
+
+        <View style={[s.card, { marginTop: 16 }]}>
+          <Text style={[s.strong, { marginBottom: 10 }]}>➕ Add Video (YouTube / Facebook / Upload File)</Text>
+          <View style={s.modeRow}>
+            {([
+              ['youtube', '▶ YouTube Link'],
+              ['facebook', '📘 Facebook Link'],
+              ['file', '📁 Upload Video File'],
+            ] as const).map(([srcKey, srcLabel]) => (
+              <TouchableOpacity
+                key={srcKey}
+                onPress={() => setVideoSourceType(srcKey)}
+                style={[s.mode, videoSourceType === srcKey && s.active]}
+              >
+                <Text style={[s.modeText, videoSourceType === srcKey && s.activeText]}>{srcLabel}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <TextInput
+            style={s.input}
+            placeholder="Video title (optional)"
+            value={videoTitle}
+            onChangeText={setVideoTitle}
+          />
+
+          {videoSourceType === 'file' ? (
+            <>
+              <TouchableOpacity
+                disabled={uploadingVideo}
+                onPress={() => void uploadVideoFile()}
+                style={s.filePickerBtn}
+              >
+                <Text style={s.filePickerBtnText}>
+                  {uploadingVideo ? '⏳ Uploading Video...' : '📤 Choose & Upload Video File (MP4 / WebM)'}
+                </Text>
+              </TouchableOpacity>
+              {videoUrlInput ? (
+                <Text style={[s.help, { color: '#15803d', fontWeight: '700' }]}>✓ Uploaded: {videoUrlInput}</Text>
+              ) : null}
+            </>
+          ) : (
+            <TextInput
+              style={s.input}
+              placeholder={videoSourceType === 'youtube' ? 'Paste YouTube link (e.g. https://youtu.be/... or youtube.com/watch?v=...)' : 'Paste Facebook video link (e.g. https://www.facebook.com/.../videos/...)'}
+              value={videoUrlInput}
+              onChangeText={setVideoUrlInput}
+            />
+          )}
+
+          <Text style={[s.help, { marginTop: 10 }]}>Display Timing (শুরু | শেষ):</Text>
+          <View style={s.timeRow}>
+            <TimeSelect value={videoStartTime} onChange={setVideoStartTime} placeholder="06:00" />
+            <TimeSelect value={videoEndTime} onChange={setVideoEndTime} placeholder="23:00" />
+          </View>
+
+          <TouchableOpacity
+            disabled={busy || uploadingVideo}
+            onPress={() => void addVideoItem()}
+            style={[s.blue, { marginTop: 14 }]}
+          >
+            <Text style={s.white}>➕ Add Video & Save</Text>
+          </TouchableOpacity>
+        </View>
+      </>
+    );
+  };
+
   const renderResult = () => {
     const isOff = settings.result_start_time === 'off' || settings.result_end_time === 'off';
     return (
@@ -1530,6 +1769,7 @@ export default function DisplayControl() {
       {settings.mode === 'weekly_exam' && renderWeeklyExam()}
       {settings.mode === 'result' && renderResult()}
       {settings.mode === 'seating_arrangement' && renderSeatingArrangement()}
+      {settings.mode === 'video' && renderVideo()}
 
       {settings.mode !== 'notice' && settings.mode !== 'display' && (
         <TouchableOpacity disabled={busy} onPress={() => void handleSave()} style={s.save}>

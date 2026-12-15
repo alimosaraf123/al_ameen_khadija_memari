@@ -2,11 +2,12 @@ const express = require('express');
 const pool = require('../db');
 const { auth, allow } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
+const { uploadBuffer } = require('../utils/cloudStorage');
 
 const router = express.Router();
-const MODES = new Set(['display', 'auto', 'routine', 'notice', 'result', 'weekly_exam', 'seating_arrangement']);
+const MODES = new Set(['display', 'auto', 'routine', 'notice', 'result', 'weekly_exam', 'seating_arrangement', 'video']);
 const GROUPS = new Set(['all', 'v_x', 'xi_xii', 'coaching']);
-const DEFAULTS = { mode: 'auto', routine_group: 'all', class_end_time: '15:00', coaching_start_time: '18:00', coaching_end_time: '21:15', v_x_start_time: '10:00', v_x_end_time: '15:00', xi_xii_start_time: '06:00', xi_xii_end_time: '13:00', weekly_start_time: '06:00', weekly_end_time: '13:00', weekly_test_date: null, result_start_time: '06:00', result_end_time: '13:00', result_type: 'terminal', result_exam_id: null, weekly_result_batch_id: null, notice_ids: [], display_notices: [], weekly_exam_items: [], seating_start_time: 'off', seating_end_time: 'off', seating_title: '', seating_rooms: [] };
+const DEFAULTS = { mode: 'auto', routine_group: 'all', class_end_time: '15:00', coaching_start_time: '18:00', coaching_end_time: '21:15', v_x_start_time: '10:00', v_x_end_time: '15:00', xi_xii_start_time: '06:00', xi_xii_end_time: '13:00', weekly_start_time: '06:00', weekly_end_time: '13:00', weekly_test_date: null, result_start_time: '06:00', result_end_time: '13:00', result_type: 'terminal', result_exam_id: null, weekly_result_batch_id: null, notice_ids: [], display_notices: [], display_videos: [], weekly_exam_items: [], seating_start_time: 'off', seating_end_time: 'off', seating_title: '', seating_rooms: [] };
 
 const ready = pool.query(`
   CREATE TABLE IF NOT EXISTS display_board_settings (
@@ -35,7 +36,7 @@ const ready = pool.query(`
 `).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_exam_items JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS notice_ids JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS display_notices JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS coaching_start_time TEXT NOT NULL DEFAULT '18:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS coaching_end_time TEXT NOT NULL DEFAULT '21:15'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS v_x_start_time TEXT NOT NULL DEFAULT '10:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS v_x_end_time TEXT NOT NULL DEFAULT '15:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS xi_xii_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS xi_xii_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_test_date TEXT NULL`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_start_time TEXT NOT NULL DEFAULT '06:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_end_time TEXT NOT NULL DEFAULT '13:00'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS result_type TEXT NOT NULL DEFAULT 'terminal'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS weekly_result_batch_id INTEGER NULL`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_start_time TEXT NOT NULL DEFAULT 'off'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_end_time TEXT NOT NULL DEFAULT 'off'`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_rooms JSONB NOT NULL DEFAULT '[]'::jsonb`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS seating_title TEXT NOT NULL DEFAULT ''`)).then(() => pool.query(`
   INSERT INTO display_board_settings (id, mode, routine_group, class_end_time)
   VALUES (1, 'auto', 'all', '15:00') ON CONFLICT (id) DO NOTHING
-`));
+`)).then(() => pool.query(`ALTER TABLE display_board_settings ADD COLUMN IF NOT EXISTS display_videos JSONB NOT NULL DEFAULT '[]'::jsonb`));
 
 const istDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' })
   .formatToParts(new Date()).reduce((out, part) => ({ ...out, [part.type]: part.value }), {});
@@ -44,7 +45,7 @@ const istTime = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata
 
 async function settings() {
   await ready;
-  const row = (await pool.query('SELECT mode,routine_group,class_end_time,coaching_start_time,coaching_end_time,v_x_start_time,v_x_end_time,xi_xii_start_time,xi_xii_end_time,weekly_start_time,weekly_end_time,weekly_test_date,result_start_time,result_end_time,result_type,result_exam_id,weekly_result_batch_id,notice_ids,display_notices,weekly_exam_items,seating_start_time,seating_end_time,seating_title,seating_rooms,updated_at FROM display_board_settings WHERE id=1')).rows[0];
+  const row = (await pool.query('SELECT mode,routine_group,class_end_time,coaching_start_time,coaching_end_time,v_x_start_time,v_x_end_time,xi_xii_start_time,xi_xii_end_time,weekly_start_time,weekly_end_time,weekly_test_date,result_start_time,result_end_time,result_type,result_exam_id,weekly_result_batch_id,notice_ids,display_notices,display_videos,weekly_exam_items,seating_start_time,seating_end_time,seating_title,seating_rooms,updated_at FROM display_board_settings WHERE id=1')).rows[0];
   return { ...DEFAULTS, ...(row || {}) };
 }
 
@@ -150,6 +151,11 @@ router.get('/public', asyncHandler(async (req, res) => {
     }
     if (isTimingActive(config.seating_start_time, config.seating_end_time) && Array.isArray(config.seating_rooms) && config.seating_rooms.length) {
       playlist.push({ mode: 'seating_arrangement', seating_title: config.seating_title || '', seating_rooms: config.seating_rooms });
+    }
+    const activeVideos = (Array.isArray(config.display_videos) ? config.display_videos : [])
+      .filter(v => v && v.active !== false && v.url && isTimingActive(v.start_time || '00:00', v.end_time || '23:59'));
+    for (const vid of activeVideos) {
+      playlist.push({ mode: 'video', video: vid });
     }
   }
 
@@ -284,6 +290,15 @@ router.put('/control', auth, allow('super_admin', 'admin'), asyncHandler(async (
     end_time: normTime(notice?.end_time, '23:59'),
     active: notice?.active !== false,
   })).filter(notice => notice.title || notice.notice_text || notice.attachment_url) : [];
+  const displayVideos = Array.isArray(body.display_videos) ? body.display_videos.map((v, index) => ({
+    id: String(v?.id || `vdo-${Date.now()}-${index}`),
+    title: String(v?.title || '').trim(),
+    source_type: ['youtube', 'facebook', 'file'].includes(String(v?.source_type || '')) ? String(v.source_type) : 'file',
+    url: String(v?.url || '').trim(),
+    start_time: normTime(v?.start_time, '00:00'),
+    end_time: normTime(v?.end_time, '23:59'),
+    active: v?.active !== false,
+  })).filter(v => v.url) : [];
   const weeklyTestDate = body.weekly_test_date ? String(body.weekly_test_date).trim() : null;
   const weeklyItems = Array.isArray(body.weekly_exam_items) ? body.weekly_exam_items.map(item => ({
     class_name: String(item?.class_name || '').trim(),
@@ -311,7 +326,7 @@ router.put('/control', auth, allow('super_admin', 'admin'), asyncHandler(async (
   }
 
   console.log('[PUT /control] Updating DB with:', { mode, group, vxStart, vxEnd, xiStart, xiEnd, coachingStart, coachingEnd, weeklyTestDate });
-  await pool.query(`UPDATE display_board_settings SET mode=$1,routine_group=$2,class_end_time=$3,coaching_start_time=$4,coaching_end_time=$5,v_x_start_time=$6,v_x_end_time=$7,xi_xii_start_time=$8,xi_xii_end_time=$9,weekly_start_time=$10,weekly_end_time=$11,weekly_test_date=$12,result_start_time=$13,result_end_time=$14,result_type=$15,result_exam_id=$16,weekly_result_batch_id=$17,notice_ids=$18::jsonb,display_notices=$19::jsonb,weekly_exam_items=$20::jsonb,seating_start_time=$21,seating_end_time=$22,seating_title=$23,seating_rooms=$24::jsonb,updated_at=NOW(),updated_by=$25 WHERE id=1`, [mode, group, endTime, coachingStart, coachingEnd, vxStart, vxEnd, xiStart, xiEnd, weeklyStart, weeklyEnd, weeklyTestDate, resultStart, resultEnd, resultType, resultId, weeklyResultBatchId, JSON.stringify(noticeIds), JSON.stringify(displayNotices), JSON.stringify(weeklyItems), seatingStart, seatingEnd, seatingTitle, JSON.stringify(seatingRooms), req.user.userId]);
+  await pool.query(`UPDATE display_board_settings SET mode=$1,routine_group=$2,class_end_time=$3,coaching_start_time=$4,coaching_end_time=$5,v_x_start_time=$6,v_x_end_time=$7,xi_xii_start_time=$8,xi_xii_end_time=$9,weekly_start_time=$10,weekly_end_time=$11,weekly_test_date=$12,result_start_time=$13,result_end_time=$14,result_type=$15,result_exam_id=$16,weekly_result_batch_id=$17,notice_ids=$18::jsonb,display_notices=$19::jsonb,weekly_exam_items=$20::jsonb,seating_start_time=$21,seating_end_time=$22,seating_title=$23,seating_rooms=$24::jsonb,display_videos=$25::jsonb,updated_at=NOW(),updated_by=$26 WHERE id=1`, [mode, group, endTime, coachingStart, coachingEnd, vxStart, vxEnd, xiStart, xiEnd, weeklyStart, weeklyEnd, weeklyTestDate, resultStart, resultEnd, resultType, resultId, weeklyResultBatchId, JSON.stringify(noticeIds), JSON.stringify(displayNotices), JSON.stringify(weeklyItems), seatingStart, seatingEnd, seatingTitle, JSON.stringify(seatingRooms), JSON.stringify(displayVideos), req.user.userId]);
   console.log('[PUT /control] DB updated successfully');
   res.json({ success: true, settings: await settings() });
 }));
@@ -319,6 +334,18 @@ router.put('/control', auth, allow('super_admin', 'admin'), asyncHandler(async (
 const multer = require('multer');
 const XLSX = require('xlsx');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const videoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
+
+router.post('/upload-video', auth, allow('super_admin', 'admin'), videoUpload.single('video'), asyncHandler(async (req, res) => {
+  if (!req.file || !req.file.buffer) {
+    return res.status(400).json({ success: false, message: 'Video file is required.' });
+  }
+  const uploaded = await uploadBuffer(req.file.buffer, {
+    resourceType: 'video',
+    folder: 'al-ameen/display-videos',
+  });
+  res.json({ success: true, url: uploaded.url });
+}));
 
 router.post('/parse-seating-excel', auth, allow('super_admin', 'admin', 'teacher', 'office', 'staff'), upload.single('file'), asyncHandler(async (req, res) => {
   if (!req.file || !req.file.buffer) {

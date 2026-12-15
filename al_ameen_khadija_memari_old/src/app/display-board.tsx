@@ -9,7 +9,7 @@ const timeText = () => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkat
 
 export default function DisplayBoard() {
   const [data, setData] = useState<BoardData>(null), [error, setError] = useState(''), [clock, setClock] = useState(timeText());
-  const [noticeIndex, setNoticeIndex] = useState(0), [resultPage, setResultPage] = useState(0), [routineTick, setRoutineTick] = useState(0), [playlistTick, setPlaylistTick] = useState(Date.now());
+  const [noticeIndex, setNoticeIndex] = useState(0), [resultPage, setResultPage] = useState(0), [routineTick, setRoutineTick] = useState(0), [playlistIndex, setPlaylistIndex] = useState(0);
   const load = async () => {
     try {
       const response = await fetch(`${getApiBase()}/api/display-board/public`);
@@ -20,34 +20,59 @@ export default function DisplayBoard() {
   };
   useEffect(() => { void load(); const id = setInterval(() => void load(), POLL_MS); return () => clearInterval(id); }, []);
   useEffect(() => { const id = setInterval(() => setClock(timeText()), 1000); return () => clearInterval(id); }, []);
-  useEffect(() => { setNoticeIndex(0); setResultPage(0); setPlaylistTick(Date.now()); }, [data?.mode, data?.result?.exam?.id, data?.playlist?.length]);
+  useEffect(() => { setNoticeIndex(0); setResultPage(0); }, [data?.mode, data?.result?.exam?.id]);
+  useEffect(() => {
+    const len = data?.playlist?.length || 0;
+    if (len > 0 && playlistIndex >= len) setPlaylistIndex(0);
+  }, [data?.playlist?.length, playlistIndex]);
   useEffect(() => { if (data?.mode !== 'notice') return; const id = setInterval(() => setNoticeIndex(old => ((data.notices || []).length ? (old + 1) % data.notices.length : 0)), 5_000); return () => clearInterval(id); }, [data?.mode, data?.notices?.length]);
   useEffect(() => { if (data?.mode !== 'routine') return; const id = setInterval(() => setRoutineTick(old => old + 1), 5_000); return () => clearInterval(id); }, [data?.mode]);
-  useEffect(() => { if (data?.mode !== 'playlist') return; const id = setInterval(() => setPlaylistTick(Date.now()), 5_000); return () => clearInterval(id); }, [data?.mode]);
+  useEffect(() => {
+    if (data?.mode !== 'playlist') return;
+    const items = data.playlist || [];
+    if (!items.length) return;
+    const currentItem = items[playlistIndex % items.length];
+    if (currentItem?.mode === 'video') {
+      // Do NOT auto-rotate on 5s timer while a video is playing; VideoSlide calls onEnded when finished.
+      return;
+    }
+    const id = setTimeout(() => {
+      setPlaylistIndex(old => (old + 1) % items.length);
+      setResultPage(old => old + 1);
+    }, 5_000);
+    return () => clearTimeout(id);
+  }, [data?.mode, data?.playlist, playlistIndex]);
   useEffect(() => { if (data?.mode !== 'result') return; const pages = Math.max(1, Math.ceil((data?.result?.students?.length || 0) / 12)); const id = setInterval(() => setResultPage(old => (old + 1) % pages), 5_000); return () => clearInterval(id); }, [data?.mode, data?.result?.students?.length]);
   const enterFullscreen = () => { if (Platform.OS === 'web' && typeof document !== 'undefined') void document.documentElement.requestFullscreen?.(); };
+  const advancePlaylist = () => {
+    const len = data?.playlist?.length || 0;
+    if (!len) return;
+    setPlaylistIndex(old => (old + 1) % len);
+  };
   const content = useMemo(() => {
     if (!data) return <ActivityIndicator size="large" color="#fff" />;
     if (data.mode === 'empty') return <Text style={s.empty}>সব display বন্ধ আছে (All displays are off)</Text>;
     if (data.mode === 'playlist') {
-      const items = data.playlist || [], playlistIndex = items.length ? Math.floor(playlistTick / 5_000) % items.length : 0, item = items[playlistIndex];
+      const items = data.playlist || [], safeIdx = items.length ? playlistIndex % items.length : 0, item = items[safeIdx];
       if (!item) return <Text style={s.empty}>সব display বন্ধ আছে বা কোনো সক্রিয় নোটিশ নেই।</Text>;
-      if (item.mode === 'routine') return <Routine routine={item.routine} date={data.date} group={item.group} tick={playlistIndex} />;
-      if (item.mode === 'notice') return <Notice notice={item.notices?.[0]} count={items.length} index={playlistIndex} />;
+      if (item.mode === 'routine') return <Routine routine={item.routine} date={data.date} group={item.group} tick={safeIdx} />;
+      if (item.mode === 'notice') return <Notice notice={item.notices?.[0]} count={items.length} index={safeIdx} />;
       if (item.mode === 'weekly_exam') return <WeeklyExam items={item.weekly_exam_items || []} date={item.date || data.weekly_test_date || data.config?.weekly_test_date || data.date} />;
-      if (item.mode === 'seating_arrangement') return <SeatingArrangement rooms={item.seating_rooms || []} title={item.seating_title || ''} tick={playlistTick} />;
+      if (item.mode === 'seating_arrangement') return <SeatingArrangement rooms={item.seating_rooms || []} title={item.seating_title || ''} tick={safeIdx} />;
+      if (item.mode === 'video') return <VideoSlide key={item.video?.id || safeIdx} video={item.video} onEnded={advancePlaylist} count={items.length} index={safeIdx} />;
       if (item.mode === 'result') {
         const pages = Math.max(1, Math.ceil((item.result?.students?.length || 0) / 12));
-        return <Result result={item.result} page={Math.floor(playlistTick / 5_000) % pages} />;
+        return <Result result={item.result} page={resultPage % pages} />;
       }
     }
     if (data.mode === 'routine') return <Routine routine={data.routine} routines={data.routines} date={data.date} group={data.config?.routine_group} tick={routineTick} />;
     if (data.mode === 'notice') return <Notice notice={(data.notices || [])[noticeIndex]} count={(data.notices || []).length} index={noticeIndex} />;
     if (data.mode === 'weekly_exam') return <WeeklyExam items={data.weekly_exam_items || []} date={data.weekly_test_date || data.config?.weekly_test_date || data.date} />;
-    if (data.mode === 'seating_arrangement') return <SeatingArrangement rooms={data.seating_rooms || []} title={data.seating_title || ''} tick={playlistTick} />;
+    if (data.mode === 'seating_arrangement') return <SeatingArrangement rooms={data.seating_rooms || []} title={data.seating_title || ''} tick={playlistIndex} />;
+    if (data.mode === 'video') return <VideoSlide video={(data.videos || [])[0]} onEnded={() => void load()} count={(data.videos || []).length} index={0} />;
     if (data.mode === 'result') return <Result result={data.result} page={resultPage} />;
     return <Text style={s.empty}>Display mode is not selected.</Text>;
-  }, [data, noticeIndex, resultPage, routineTick, playlistTick]);
+  }, [data, noticeIndex, resultPage, routineTick, playlistIndex]);
   return <View style={s.page}>
     <View style={s.top}><View><Text style={s.school}>Al-Ameen Mission Academy Memari</Text></View><Text style={s.clock}>{clock}</Text><TouchableOpacity onPress={enterFullscreen} style={s.full}><Text style={s.fullText}>FULL SCREEN</Text></TouchableOpacity></View>
     <View style={s.content}>{error ? <><Text style={s.error}>{error}</Text><TouchableOpacity onPress={() => void load()} style={s.retry}><Text style={s.retryText}>RETRY</Text></TouchableOpacity></> : content}</View>
@@ -115,6 +140,184 @@ function Notice({ notice, count, index }: any) {
         )
       )}
       <Text style={s.slide}>NOTICE {index + 1} / {count}</Text>
+    </View>
+  );
+}
+
+const extractYouTubeId = (rawUrl: string): string | null => {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('youtu.be')) {
+      return u.pathname.replace(/^\//, '').split('/')[0] || null;
+    }
+    if (u.searchParams.get('v')) return u.searchParams.get('v');
+    const m = u.pathname.match(/\/(embed|shorts|live)\/([^/?]+)/);
+    return m ? m[2] : null;
+  } catch {
+    return null;
+  }
+};
+
+function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
+  const ytRef = React.useRef<any>(null);
+  const videoElRef = React.useRef<any>(null);
+  const [muted, setMuted] = useState(false);
+
+  const rawUrl = String(video?.url || '').trim();
+  const ytId = extractYouTubeId(rawUrl);
+  const isYouTube = video?.source_type === 'youtube' || Boolean(ytId);
+  const isFacebook = !isYouTube && (video?.source_type === 'facebook' || /facebook\.com|fb\.watch/i.test(rawUrl));
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isYouTube || !ytId) return;
+    let player: any = null;
+    let disposed = false;
+
+    const mountPlayer = () => {
+      if (disposed || !ytRef.current || !(window as any).YT?.Player) return;
+      player = new (window as any).YT.Player(ytRef.current, {
+        videoId: ytId,
+        width: '100%',
+        height: '100%',
+        playerVars: { autoplay: 1, rel: 0, playsinline: 1, controls: 1, modestbranding: 1 },
+        events: {
+          onReady: (ev: any) => {
+            try {
+              ev.target.playVideo();
+            } catch {}
+          },
+          onStateChange: (ev: any) => {
+            if (ev?.data === 0) {
+              onEnded?.();
+            }
+          },
+          onError: () => {
+            onEnded?.();
+          },
+        },
+      });
+    };
+
+    const w = window as any;
+    if (w.YT && w.YT.Player) {
+      mountPlayer();
+    } else {
+      const prevReady = w.onYouTubeIframeAPIReady;
+      w.onYouTubeIframeAPIReady = () => {
+        if (typeof prevReady === 'function') prevReady();
+        mountPlayer();
+      };
+      if (!document.getElementById('yt-iframe-api')) {
+        const tag = document.createElement('script');
+        tag.id = 'yt-iframe-api';
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.body.appendChild(tag);
+      }
+    }
+
+    return () => {
+      disposed = true;
+      try { player?.destroy?.(); } catch {}
+    };
+  }, [isYouTube, ytId]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isFacebook || !rawUrl) return;
+    const w = window as any;
+    let sub: any = null;
+    const setupFb = () => {
+      try {
+        w.FB?.XFBML?.parse?.();
+        sub = w.FB?.Event?.subscribe?.('xfbml.ready', (msg: any) => {
+          if (msg?.type === 'video' && msg?.instance) {
+            try { msg.instance.play(); } catch {}
+            msg.instance.subscribe('finishedPlaying', () => onEnded?.());
+          }
+        });
+      } catch {}
+    };
+    if (w.FB) {
+      setupFb();
+    } else {
+      w.fbAsyncInit = () => {
+        w.FB.init({ xfbml: true, version: 'v19.0' });
+        setupFb();
+      };
+      if (!document.getElementById('fb-jssdk')) {
+        const js = document.createElement('script');
+        js.id = 'fb-jssdk';
+        js.src = 'https://connect.facebook.net/en_US/sdk.js';
+        js.async = true;
+        document.body.appendChild(js);
+      }
+    }
+    return () => {
+      try { sub?.unsubscribe?.(); } catch {}
+    };
+  }, [isFacebook, rawUrl]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || isYouTube || isFacebook) return;
+    const el = videoElRef.current as HTMLVideoElement | null;
+    if (!el) return;
+    el.play().catch(() => {
+      el.muted = true;
+      setMuted(true);
+      el.play().catch(() => {});
+    });
+  }, [rawUrl, isYouTube, isFacebook]);
+
+  if (!video || !rawUrl) return <Text style={s.empty}>কোনো সক্রিয় ভিডিও নেই।</Text>;
+
+  return (
+    <View style={[s.notice, { width: '100%', flex: 1 }]}>
+      {video.title ? <Text style={s.noticeTitle}>{video.title}</Text> : null}
+      {Platform.OS === 'web' ? (
+        <View style={{ width: '92vw' as any, maxWidth: 1200, height: '72vh' as any, backgroundColor: '#000', borderRadius: 10, overflow: 'hidden', position: 'relative' }}>
+          {isYouTube && ytId ? (
+            <div ref={ytRef} style={{ width: '100%', height: '100%' }} />
+          ) : isFacebook ? (
+            <iframe
+              src={`https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(rawUrl)}&show_text=false&autoplay=true`}
+              style={{ width: '100%', height: '100%', border: 'none', overflow: 'hidden' }}
+              allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+              allowFullScreen
+              title={video.title || 'Facebook Video'}
+            />
+          ) : (
+            <video
+              ref={videoElRef}
+              src={rawUrl}
+              controls
+              autoPlay
+              playsInline
+              muted={muted}
+              onEnded={() => onEnded?.()}
+              onError={() => onEnded?.()}
+              style={{ width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#000' }}
+            />
+          )}
+          {muted && !isYouTube && !isFacebook && (
+            <TouchableOpacity
+              onPress={() => {
+                if (videoElRef.current) videoElRef.current.muted = false;
+                setMuted(false);
+              }}
+              style={{ position: 'absolute', top: 12, left: 12, backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
+            >
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>🔊 Click for Sound</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : (
+        <Text style={s.empty}>[Video Playback Supported on Web Projector]</Text>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 10 }}>
+        <Text style={s.slide}>VIDEO {index + 1} / {count} (ভিডিও শেষ হলে পরবর্তী স্লাইডে যাবে)</Text>
+        <TouchableOpacity onPress={() => onEnded?.()} style={{ backgroundColor: '#1e293b', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 }}>
+          <Text style={{ color: '#cbd5e1', fontSize: 11, fontWeight: '800' }}>Skip ⏭</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
