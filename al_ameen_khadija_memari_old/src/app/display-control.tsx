@@ -1438,10 +1438,11 @@ export default function DisplayControl() {
     const next = { ...settingsRef.current, display_videos: nextList };
     settingsRef.current = next;
     setSettings(next);
-    setVideoTitle('');
-    setVideoUrlInput('');
-    await save(next);
-    Alert.alert('Saved', 'Video added to Projector Display!');
+    if (await put(next)) {
+      setVideoTitle('');
+      setVideoUrlInput('');
+      Alert.alert('Saved', 'Video added to Projector Display!');
+    }
   };
 
   const updateVideoField = (id: string, key: string, value: any) => {
@@ -1460,7 +1461,7 @@ export default function DisplayControl() {
     const next = { ...settingsRef.current, display_videos: nextList };
     settingsRef.current = next;
     setSettings(next);
-    await save(next);
+    await put(next);
   };
 
   const removeVideoItem = async (id: string) => {
@@ -1468,7 +1469,7 @@ export default function DisplayControl() {
     const next = { ...settingsRef.current, display_videos: nextList };
     settingsRef.current = next;
     setSettings(next);
-    await save(next);
+    await put(next);
   };
 
   const renderVideo = () => {

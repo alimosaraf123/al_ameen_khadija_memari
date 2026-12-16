@@ -9,7 +9,7 @@ const timeText = () => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkat
 
 export default function DisplayBoard() {
   const [data, setData] = useState<BoardData>(null), [error, setError] = useState(''), [clock, setClock] = useState(timeText());
-  const [noticeIndex, setNoticeIndex] = useState(0), [resultPage, setResultPage] = useState(0), [routineTick, setRoutineTick] = useState(0), [playlistIndex, setPlaylistIndex] = useState(0);
+  const [noticeIndex, setNoticeIndex] = useState(0), [resultPage, setResultPage] = useState(0), [routineTick, setRoutineTick] = useState(0), [playlistIndex, setPlaylistIndex] = useState(0), [videoIndex, setVideoIndex] = useState(0);
   const load = async () => {
     try {
       const response = await fetch(`${getApiBase()}/api/display-board/public`);
@@ -69,10 +69,18 @@ export default function DisplayBoard() {
     if (data.mode === 'notice') return <Notice notice={(data.notices || [])[noticeIndex]} count={(data.notices || []).length} index={noticeIndex} />;
     if (data.mode === 'weekly_exam') return <WeeklyExam items={data.weekly_exam_items || []} date={data.weekly_test_date || data.config?.weekly_test_date || data.date} />;
     if (data.mode === 'seating_arrangement') return <SeatingArrangement rooms={data.seating_rooms || []} title={data.seating_title || ''} tick={playlistIndex} />;
-    if (data.mode === 'video') return <VideoSlide video={(data.videos || [])[0]} onEnded={() => void load()} count={(data.videos || []).length} index={0} />;
+    if (data.mode === 'video') {
+      const vids = data.videos || [];
+      const safeVidIdx = vids.length ? videoIndex % vids.length : 0;
+      const vid = vids[safeVidIdx];
+      return <VideoSlide key={vid?.id || safeVidIdx} video={vid} onEnded={() => {
+        if (vids.length > 1) setVideoIndex(old => (old + 1) % vids.length);
+        else void load();
+      }} count={vids.length} index={safeVidIdx} />;
+    }
     if (data.mode === 'result') return <Result result={data.result} page={resultPage} />;
     return <Text style={s.empty}>Display mode is not selected.</Text>;
-  }, [data, noticeIndex, resultPage, routineTick, playlistIndex]);
+  }, [data, noticeIndex, resultPage, routineTick, playlistIndex, videoIndex]);
   return <View style={s.page}>
     <View style={s.top}><View><Text style={s.school}>Al-Ameen Mission Academy Memari</Text></View><Text style={s.clock}>{clock}</Text><TouchableOpacity onPress={enterFullscreen} style={s.full}><Text style={s.fullText}>FULL SCREEN</Text></TouchableOpacity></View>
     <View style={s.content}>{error ? <><Text style={s.error}>{error}</Text><TouchableOpacity onPress={() => void load()} style={s.retry}><Text style={s.retryText}>RETRY</Text></TouchableOpacity></> : content}</View>
@@ -146,7 +154,8 @@ function Notice({ notice, count, index }: any) {
 
 const extractYouTubeId = (rawUrl: string): string | null => {
   try {
-    const u = new URL(rawUrl);
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const u = new URL(normalized);
     if (u.hostname.includes('youtu.be')) {
       return u.pathname.replace(/^\//, '').split('/')[0] || null;
     }
@@ -160,6 +169,7 @@ const extractYouTubeId = (rawUrl: string): string | null => {
 
 function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
   const ytRef = React.useRef<any>(null);
+  const ytPlayerRef = React.useRef<any>(null);
   const videoElRef = React.useRef<any>(null);
   const [muted, setMuted] = useState(false);
 
@@ -172,6 +182,7 @@ function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
     if (Platform.OS !== 'web' || !isYouTube || !ytId) return;
     let player: any = null;
     let disposed = false;
+    let fallbackTimer: any = null;
 
     const mountPlayer = () => {
       if (disposed || !ytRef.current || !(window as any).YT?.Player) return;
@@ -182,9 +193,21 @@ function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
         playerVars: { autoplay: 1, rel: 0, playsinline: 1, controls: 1, modestbranding: 1 },
         events: {
           onReady: (ev: any) => {
+            ytPlayerRef.current = ev.target;
             try {
               ev.target.playVideo();
             } catch {}
+            fallbackTimer = setTimeout(() => {
+              if (disposed) return;
+              try {
+                const st = ev.target.getPlayerState?.();
+                if (st !== 1 && st !== 3) {
+                  ev.target.mute?.();
+                  setMuted(true);
+                  ev.target.playVideo?.();
+                }
+              } catch {}
+            }, 1200);
           },
           onStateChange: (ev: any) => {
             if (ev?.data === 0) {
@@ -217,44 +240,11 @@ function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
 
     return () => {
       disposed = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      ytPlayerRef.current = null;
       try { player?.destroy?.(); } catch {}
     };
   }, [isYouTube, ytId]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !isFacebook || !rawUrl) return;
-    const w = window as any;
-    let sub: any = null;
-    const setupFb = () => {
-      try {
-        w.FB?.XFBML?.parse?.();
-        sub = w.FB?.Event?.subscribe?.('xfbml.ready', (msg: any) => {
-          if (msg?.type === 'video' && msg?.instance) {
-            try { msg.instance.play(); } catch {}
-            msg.instance.subscribe('finishedPlaying', () => onEnded?.());
-          }
-        });
-      } catch {}
-    };
-    if (w.FB) {
-      setupFb();
-    } else {
-      w.fbAsyncInit = () => {
-        w.FB.init({ xfbml: true, version: 'v19.0' });
-        setupFb();
-      };
-      if (!document.getElementById('fb-jssdk')) {
-        const js = document.createElement('script');
-        js.id = 'fb-jssdk';
-        js.src = 'https://connect.facebook.net/en_US/sdk.js';
-        js.async = true;
-        document.body.appendChild(js);
-      }
-    }
-    return () => {
-      try { sub?.unsubscribe?.(); } catch {}
-    };
-  }, [isFacebook, rawUrl]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || isYouTube || isFacebook) return;
@@ -275,10 +265,10 @@ function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
       {Platform.OS === 'web' ? (
         <View style={{ width: '92vw' as any, maxWidth: 1200, height: '72vh' as any, backgroundColor: '#000', borderRadius: 10, overflow: 'hidden', position: 'relative' }}>
           {isYouTube && ytId ? (
-            <div ref={ytRef} style={{ width: '100%', height: '100%' }} />
+            <div key={ytId} ref={ytRef} style={{ width: '100%', height: '100%' }} />
           ) : isFacebook ? (
             <iframe
-              src={`https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(rawUrl)}&show_text=false&autoplay=true`}
+              src={`https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(rawUrl)}&show_text=false&autoplay=true&mute=1`}
               style={{ width: '100%', height: '100%', border: 'none', overflow: 'hidden' }}
               allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
               allowFullScreen
@@ -297,10 +287,14 @@ function VideoSlide({ video, onEnded, count = 1, index = 0 }: any) {
               style={{ width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#000' }}
             />
           )}
-          {muted && !isYouTube && !isFacebook && (
+          {muted && !isFacebook && (
             <TouchableOpacity
               onPress={() => {
-                if (videoElRef.current) videoElRef.current.muted = false;
+                if (isYouTube) {
+                  try { ytPlayerRef.current?.unMute?.(); } catch {}
+                } else if (videoElRef.current) {
+                  videoElRef.current.muted = false;
+                }
                 setMuted(false);
               }}
               style={{ position: 'absolute', top: 12, left: 12, backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}

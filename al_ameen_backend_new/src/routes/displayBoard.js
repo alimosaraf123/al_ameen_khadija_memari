@@ -133,6 +133,9 @@ router.get('/public', asyncHandler(async (req, res) => {
     ? activeByOn
     : (activeByTime.length ? activeByTime : activeByOn);
 
+  const activeVideos = (Array.isArray(config.display_videos) ? config.display_videos : [])
+    .filter(v => v && v.active !== false && v.url && isTimingActive(v.start_time || '00:00', v.end_time || '23:59'));
+
   const playlist = [];
   if (isAutoOrDisplay) {
     for (const group of scheduledGroups) {
@@ -152,8 +155,6 @@ router.get('/public', asyncHandler(async (req, res) => {
     if (isTimingActive(config.seating_start_time, config.seating_end_time) && Array.isArray(config.seating_rooms) && config.seating_rooms.length) {
       playlist.push({ mode: 'seating_arrangement', seating_title: config.seating_title || '', seating_rooms: config.seating_rooms });
     }
-    const activeVideos = (Array.isArray(config.display_videos) ? config.display_videos : [])
-      .filter(v => v && v.active !== false && v.url && isTimingActive(v.start_time || '00:00', v.end_time || '23:59'));
     for (const vid of activeVideos) {
       playlist.push({ mode: 'video', video: vid });
     }
@@ -227,6 +228,13 @@ router.get('/public', asyncHandler(async (req, res) => {
   if (effectiveMode === 'weekly_exam') {
     payload.weekly_exam_items = now >= config.weekly_start_time && now <= config.weekly_end_time && Array.isArray(config.weekly_exam_items) ? config.weekly_exam_items : [];
     payload.weekly_test_date = config.weekly_test_date || null;
+  }
+  if (effectiveMode === 'video') {
+    payload.videos = activeVideos;
+  }
+  if (effectiveMode === 'seating_arrangement') {
+    payload.seating_title = config.seating_title || '';
+    payload.seating_rooms = isTimingActive(config.seating_start_time, config.seating_end_time) && Array.isArray(config.seating_rooms) ? config.seating_rooms : [];
   }
   res.json(payload);
 }));

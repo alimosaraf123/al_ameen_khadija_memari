@@ -2265,34 +2265,33 @@ export default function CallingScheduleScreen() {
                   </View>
                 </View>
 
-                <View style={styles.formRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Class:</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-                      {STUDENT_CLASSES.map(c => (
-                        <TouchableOpacity
-                          key={c}
-                          style={[styles.chip, formClass === c && styles.activeChip]}
-                          onPress={() => setFormClass(c)}
-                        >
-                          <Text style={[styles.chipText, formClass === c && styles.activeChipText]}>{c}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
+                <View style={{ marginBottom: 8 }}>
+                  <Text style={styles.fieldLabel}>Class:</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                    {STUDENT_CLASSES.map(c => (
+                      <TouchableOpacity
+                        key={c}
+                        style={[styles.chip, formClass === c && styles.activeChip]}
+                        onPress={() => setFormClass(c)}
+                      >
+                        <Text style={[styles.chipText, formClass === c && styles.activeChipText]}>{c}</Text>
+                      </TouchableOpacity>
+                    ))}
                   </View>
-                  <View style={{ width: 120 }}>
-                    <Text style={styles.fieldLabel}>Gender:</Text>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      {['Female', 'Male'].map(g => (
-                        <TouchableOpacity
-                          key={g}
-                          style={[styles.chip, formGender === g && styles.activeChip]}
-                          onPress={() => setFormGender(g)}
-                        >
-                          <Text style={[styles.chipText, formGender === g && styles.activeChipText]}>{g}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
+                </View>
+
+                <View style={{ marginBottom: 8 }}>
+                  <Text style={styles.fieldLabel}>Gender:</Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                    {['Female', 'Male'].map(g => (
+                      <TouchableOpacity
+                        key={g}
+                        style={[styles.chip, formGender === g && styles.activeChip]}
+                        onPress={() => setFormGender(g)}
+                      >
+                        <Text style={[styles.chipText, formGender === g && styles.activeChipText]}>{g}</Text>
+                      </TouchableOpacity>
+                    ))}
                   </View>
                 </View>
 
