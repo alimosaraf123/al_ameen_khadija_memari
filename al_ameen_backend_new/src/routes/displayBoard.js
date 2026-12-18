@@ -103,7 +103,7 @@ async function weeklyResult(batchId) {
   return { exam: { exam_name: batch.exam_name, class_name: batch.class_name, session_name: '', published_at: batch.exam_date }, subjects: [{ id: batch.subject_id, subject_name: batch.subject_name, full_marks: batch.full_marks }], students };
 }
 
-const PUBLIC_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes so Neon can auto-suspend between refreshes
+const PUBLIC_CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours so Neon stays asleep between refreshes
 let publicSnapshotCache = null;
 
 function invalidatePublicCache() {

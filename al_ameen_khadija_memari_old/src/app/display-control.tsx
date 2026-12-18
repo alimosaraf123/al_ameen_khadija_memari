@@ -163,7 +163,7 @@ const initial = {
 const TIME_PICKER_OPTIONS: { value: string; label: string }[] = (() => {
   const opts: { value: string; label: string }[] = [{ value: 'off', label: 'Off' }];
   for (let h = 0; h < 24; h++) {
-    for (let m = 0; m < 60; m += 15) {
+    for (let m = 0; m < 60; m += 5) {
       const hh = String(h).padStart(2, '0');
       const mm = String(m).padStart(2, '0');
       const val = `${hh}:${mm}`;
@@ -180,21 +180,24 @@ const TimeSelect = ({
   onChange,
   placeholder = '06:00',
   style,
+  allowOff = true,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   style?: any;
+  allowOff?: boolean;
 }) => {
   const current = String(value || '').trim();
   if (Platform.OS === 'web') {
-    const options = TIME_PICKER_OPTIONS.some(o => o.value === current) || !current
-      ? TIME_PICKER_OPTIONS
-      : [{ value: current, label: current }, ...TIME_PICKER_OPTIONS];
+    const baseOpts = allowOff ? TIME_PICKER_OPTIONS : TIME_PICKER_OPTIONS.filter(o => o.value !== 'off');
+    const options = baseOpts.some(o => o.value === current) || !current
+      ? (allowOff ? baseOpts : [{ value: '', label: `-- ${placeholder} --` }, ...baseOpts])
+      : [{ value: current, label: current }, ...baseOpts];
     return (
       <View style={[{ flex: 1, minWidth: 130 }, style]}>
         <select
-          value={current || placeholder}
+          value={current || (allowOff ? placeholder : '')}
           onChange={(e: any) => onChange(e.target.value)}
           style={{
             width: '100%',
@@ -1133,18 +1136,20 @@ export default function DisplayControl() {
                     {/* 3. Time: From - To */}
                     <View style={s.cellTime}>
                       <Text style={s.tableRowLabel}>Time:</Text>
-                      <TextInput
+                      <TimeSelect
                         value={row.from_time || ''}
-                        onChangeText={val => updateWeeklyTime(index, 'from_time', val)}
+                        onChange={val => updateWeeklyTime(index, 'from_time', val)}
                         placeholder="10:00"
-                        style={s.cellInputTimeSmall}
+                        allowOff={false}
+                        style={{ flex: 0, minWidth: 150 }}
                       />
                       <Text style={s.toLabel}>to</Text>
-                      <TextInput
+                      <TimeSelect
                         value={row.to_time || ''}
-                        onChangeText={val => updateWeeklyTime(index, 'to_time', val)}
+                        onChange={val => updateWeeklyTime(index, 'to_time', val)}
                         placeholder="11:30"
-                        style={s.cellInputTimeSmall}
+                        allowOff={false}
+                        style={{ flex: 0, minWidth: 150 }}
                       />
                     </View>
 
