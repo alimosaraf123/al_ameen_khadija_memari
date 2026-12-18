@@ -25,16 +25,18 @@ async function runDocumentCleanup() {
       `SELECT sd.id, sd.file_url, sd.document_type, sd.student_id
        FROM student_documents sd
        JOIN student_exit_records ser ON ser.student_id = sd.student_id
-       WHERE LOWER(sd.document_type) = ANY($1::text[])
+       JOIN students st ON st.id = sd.student_id
+       WHERE st.is_active = FALSE
+         AND ser.reactivated_at IS NULL
+         AND LOWER(sd.document_type) = ANY($1::text[])
          AND (
            (
-             LOWER(COALESCE(ser.exit_type, '')) = 'passout'
-             AND COALESCE(ser.exit_date, ser.updated_at::date) <= (CURRENT_DATE - INTERVAL '3 years')
+             LOWER(COALESCE(ser.dropout_reason, '')) LIKE '%pass%out%'
+             AND COALESCE(ser.dropout_date, ser.updated_at::date) <= (CURRENT_DATE - INTERVAL '3 years')
            )
            OR (
-             (LOWER(COALESCE(ser.exit_type, '')) IN ('dropout', 'tc') OR ser.tc_issued_at IS NOT NULL)
-             AND LOWER(COALESCE(ser.exit_type, '')) <> 'passout'
-             AND COALESCE(ser.tc_issued_at::date, ser.exit_date, ser.updated_at::date) <= (CURRENT_DATE - INTERVAL '2 years')
+             LOWER(COALESCE(ser.dropout_reason, '')) NOT LIKE '%pass%out%'
+             AND COALESCE(ser.tc_issued_at::date, ser.dropout_date, ser.updated_at::date) <= (CURRENT_DATE - INTERVAL '2 years')
            )
          )`,
       [CLEANUP_DOC_TYPES]
