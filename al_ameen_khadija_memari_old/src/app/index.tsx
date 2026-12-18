@@ -11,6 +11,9 @@ import {
   Alert,
   TouchableOpacity,
   Platform,
+  Modal,
+  ScrollView,
+  TextInput,
 } from 'react-native';
 
 import {
@@ -131,6 +134,19 @@ export default function Login() {
 
   const [showPassword, setShowPassword] =
     useState(false);
+
+  // 2FA CHALLENGE / SETUP
+  const [twofaChallenge, setTwofaChallenge] = useState<{
+    preAuthToken: string;
+    needsSetup: boolean;
+    otpauthUri?: string;
+    manualSecret?: string;
+    userPreview?: { login_id?: string; full_name?: string; role?: string };
+  } | null>(null);
+  const [twofaCode, setTwofaCode] = useState('');
+  const [twofaBusy, setTwofaBusy] = useState(false);
+  const [twofaError, setTwofaError] = useState('');
+  const [pendingBackupLogin, setPendingBackupLogin] = useState<{ data: any; codes: string[] } | null>(null);
 
 
   // GUARDIAN QUICK LOGIN
@@ -387,99 +403,20 @@ export default function Login() {
 
         }
 
-
-        await saveSession(
-          data.token,
-          data.user
-        );
-
-        if (data.user.password_change_required) { router.replace('/settings'); return; }
-        const savedLoginId = data.user.login_id || userId.trim();
-        await saveGuardianDeviceAccount(savedLoginId);
-        setGuardianLoginId(savedLoginId);
-
-
-        if (['gateman','office','library'].includes(data.user.role)) {
-          const staffLoginId = data.user.login_id || userId.trim();
-          await saveGuardianDeviceAccount(staffLoginId);
-          if (data.user.role === 'gateman' && Platform.OS !== 'web') {
-            try {
-              const hasHw = await LocalAuthentication.hasHardwareAsync();
-              const isEn = await LocalAuthentication.isEnrolledAsync();
-              if (hasHw && isEn) {
-                const bioReg = await api('/api/biometric/register', {
-                  method: 'POST',
-                  body: JSON.stringify({ device_name: `Gateman Device (${staffLoginId})` })
-                });
-                if (bioReg?.device_token) {
-                  await saveRoleBiometricToken('gateman', bioReg.device_token, staffLoginId);
-                }
-              }
-            } catch (bioErr) {
-              console.log('Gateman auto biometric setup:', bioErr);
-            }
-          }
-          router.replace(panelForRole(data.user.role) as any);
+        if (data.requires_2fa) {
+          setTwofaCode('');
+          setTwofaError('');
+          setTwofaChallenge({
+            preAuthToken: data.pre_auth_token,
+            needsSetup: !!data.needs_setup,
+            otpauthUri: data.otpauth_uri,
+            manualSecret: data.manual_secret,
+            userPreview: data.user_preview,
+          });
           return;
         }
 
-        if (
-          data.user.role ===
-          'guardian'
-        ) {
-
-          const loginId =
-            data.user.login_id ||
-            userId.trim();
-
-
-          await saveGuardianDeviceAccount(
-            loginId
-          );
-
-
-          setGuardianLoginId(
-            loginId
-          );
-
-
-          router.replace(
-            '/guardian'
-          );
-
-          return;
-
-        }
-
-
-        if (
-          data.user.role ===
-            'super_admin' ||
-          data.user.role ===
-            'admin'
-        ) {
-
-          router.replace(
-            '/superadmin'
-          );
-
-          return;
-
-        }
-
-
-        if (
-          data.user.role ===
-          'teacher'
-        ) {
-
-          router.replace(
-            '/teacher'
-          );
-
-          return;
-
-        }
+        await completePasswordLogin(data);
 
 
       } catch (e: any) {
@@ -501,6 +438,91 @@ export default function Login() {
       }
 
     };
+
+  const completePasswordLogin = async (data: any) => {
+    await saveSession(data.token, data.user);
+    if (data.user.password_change_required) { router.replace('/settings'); return; }
+    const savedLoginId = data.user.login_id || userId.trim();
+    await saveGuardianDeviceAccount(savedLoginId);
+    setGuardianLoginId(savedLoginId);
+
+    if (['gateman', 'office', 'library'].includes(data.user.role)) {
+      const staffLoginId = data.user.login_id || userId.trim();
+      await saveGuardianDeviceAccount(staffLoginId);
+      if (data.user.role === 'gateman' && Platform.OS !== 'web') {
+        try {
+          const hasHw = await LocalAuthentication.hasHardwareAsync();
+          const isEn = await LocalAuthentication.isEnrolledAsync();
+          if (hasHw && isEn) {
+            const bioReg = await api('/api/biometric/register', {
+              method: 'POST',
+              body: JSON.stringify({ device_name: `Gateman Device (${staffLoginId})` }),
+            });
+            if (bioReg?.device_token) {
+              await saveRoleBiometricToken('gateman', bioReg.device_token, staffLoginId);
+            }
+          }
+        } catch (bioErr) {
+          console.log('Gateman auto biometric setup:', bioErr);
+        }
+      }
+      router.replace(panelForRole(data.user.role) as any);
+      return;
+    }
+
+    if (data.user.role === 'guardian') {
+      const loginId = data.user.login_id || userId.trim();
+      await saveGuardianDeviceAccount(loginId);
+      setGuardianLoginId(loginId);
+      router.replace('/guardian');
+      return;
+    }
+
+    if (data.user.role === 'super_admin' || data.user.role === 'admin') {
+      router.replace('/superadmin');
+      return;
+    }
+
+    if (data.user.role === 'teacher') {
+      router.replace('/teacher');
+      return;
+    }
+  };
+
+  const verifyTwoFactor = async () => {
+    if (!twofaChallenge || !twofaCode.trim()) {
+      setTwofaError('Google Authenticator থেকে ৬ ডিজিটের কোডটি লিখুন।');
+      return;
+    }
+    setTwofaBusy(true);
+    setTwofaError('');
+    try {
+      const deviceId = await getDeviceId();
+      const res = await fetch(`${getApiBase()}/api/2fa/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Device-Id': deviceId },
+        body: JSON.stringify({
+          pre_auth_token: twofaChallenge.preAuthToken,
+          code: twofaCode.trim(),
+          device_id: deviceId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || '2FA verification failed');
+      }
+      setTwofaChallenge(null);
+      if (Array.isArray(data.backup_codes) && data.backup_codes.length > 0) {
+        setPendingBackupLogin({ data, codes: data.backup_codes });
+      } else {
+        await completePasswordLogin(data);
+      }
+    } catch (e: any) {
+      setTwofaError(e?.message || 'Verification failed');
+    } finally {
+      setTwofaBusy(false);
+    }
+  };
 
 
   // =====================================
@@ -1184,6 +1206,126 @@ export default function Login() {
         )}
 
       </View>
+
+      <Modal visible={Boolean(twofaChallenge)} transparent animationType="fade" onRequestClose={() => setTwofaChallenge(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.72)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+          <View style={{ width: '100%', maxWidth: 440, backgroundColor: '#fff', borderRadius: 16, padding: 20, maxHeight: '90%' as any }}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={{ fontSize: 19, fontWeight: '900', color: '#0f172a', textAlign: 'center' }}>
+                🔐 {twofaChallenge?.needsSetup ? 'Google Authenticator সেটআপ' : '2FA কোড ভেরিফিকেশন'}
+              </Text>
+              <Text style={{ fontSize: 12, color: '#475569', textAlign: 'center', marginTop: 4 }}>
+                Account: {twofaChallenge?.userPreview?.full_name || twofaChallenge?.userPreview?.login_id} ({twofaChallenge?.userPreview?.role})
+              </Text>
+
+              {twofaChallenge?.needsSetup && twofaChallenge?.otpauthUri ? (
+                <View style={{ marginTop: 14, alignItems: 'center', backgroundColor: '#f8fafc', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#cbd5e1' }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#1e293b', textAlign: 'center', marginBottom: 8 }}>
+                    ফোনে Google Authenticator অ্যাপ খুলে QR কোডটি স্ক্যান করুন:
+                  </Text>
+                  <Image
+                    source={{ uri: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(twofaChallenge.otpauthUri)}` }}
+                    style={{ width: 190, height: 190, backgroundColor: '#fff', borderRadius: 8 }}
+                    resizeMode="contain"
+                  />
+                  {twofaChallenge.manualSecret ? (
+                    <View style={{ marginTop: 10, width: '100%', backgroundColor: '#fff', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                      <Text style={{ fontSize: 11, color: '#64748b', textAlign: 'center' }}>অথবা ম্যানুয়ালি Setup Key বসান:</Text>
+                      <Text selectable style={{ fontSize: 13, fontWeight: '800', color: '#0369a1', textAlign: 'center', marginTop: 2, letterSpacing: 1 }}>
+                        {twofaChallenge.manualSecret}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : (
+                <Text style={{ fontSize: 13, color: '#334155', textAlign: 'center', marginTop: 12 }}>
+                  আপনার ফোনের Google Authenticator অ্যাপ থেকে ৬ ডিজিটের কোডটি নিচে লিখুন (অথবা Backup Code দিন):
+                </Text>
+              )}
+
+              <TextInput
+                value={twofaCode}
+                onChangeText={setTwofaCode}
+                placeholder={twofaChallenge?.needsSetup ? '6-digit code (e.g. 123456)' : '6-digit code or Backup Code'}
+                autoCapitalize="characters"
+                keyboardType={twofaChallenge?.needsSetup ? 'number-pad' : 'default'}
+                style={{ marginTop: 14, borderWidth: 1.5, borderColor: '#94a3b8', borderRadius: 10, padding: 12, fontSize: 18, fontWeight: '800', textAlign: 'center', letterSpacing: 3, color: '#0f172a', backgroundColor: '#fff' }}
+              />
+
+              {twofaError ? (
+                <Text style={{ color: '#b91c1c', fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 8 }}>{twofaError}</Text>
+              ) : null}
+
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                <TouchableOpacity
+                  onPress={() => { setTwofaChallenge(null); setTwofaCode(''); setTwofaError(''); }}
+                  style={{ flex: 1, padding: 12, borderRadius: 10, backgroundColor: '#e2e8f0', alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#334155', fontWeight: '800' }}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={twofaBusy}
+                  onPress={() => void verifyTwoFactor()}
+                  style={{ flex: 2, padding: 12, borderRadius: 10, backgroundColor: '#15803d', alignItems: 'center', opacity: twofaBusy ? 0.6 : 1 }}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '900' }}>{twofaBusy ? 'Verifying...' : 'Verify & Login'}</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={Boolean(pendingBackupLogin)} transparent animationType="fade">
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.78)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+          <View style={{ width: '100%', maxWidth: 440, backgroundColor: '#fff', borderRadius: 16, padding: 20 }}>
+            <Text style={{ fontSize: 18, fontWeight: '900', color: '#15803d', textAlign: 'center' }}>
+              ✅ 2FA সক্রিয় হয়েছে! Backup Codes সেভ করুন
+            </Text>
+            <Text style={{ fontSize: 12, color: '#475569', textAlign: 'center', marginTop: 6 }}>
+              ফোন হারিয়ে গেলে বা Google Authenticator না থাকলে নিচের প্রতিটি কোড ১ বার করে ব্যবহার করতে পারবেন। এগুলো নিরাপদ জায়গায় লিখে বা কপি করে রাখুন:
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 14, backgroundColor: '#f8fafc', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1' }}>
+              {(pendingBackupLogin?.codes || []).map((c) => (
+                <Text key={c} selectable style={{ width: '44%', textAlign: 'center', fontWeight: '800', fontSize: 13, color: '#0f172a', backgroundColor: '#fff', paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                  {c}
+                </Text>
+              ))}
+            </View>
+            {Platform.OS === 'web' && (
+              <TouchableOpacity
+                onPress={() => {
+                  const codes = pendingBackupLogin?.codes || [];
+                  const loginName = pendingBackupLogin?.data?.user?.login_id || 'account';
+                  const content = `Al-Ameen Mission Academy Memari - 2FA Backup Codes\nAccount: ${loginName}\nGenerated: ${new Date().toLocaleString()}\n\n${codes.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n`;
+                  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `al-ameen-2fa-backup-codes-${loginName}.txt`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                }}
+                style={{ marginTop: 12, backgroundColor: '#15803d', padding: 12, borderRadius: 10, alignItems: 'center' }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '900' }}>⬇ Download Backup Codes (Notepad .txt)</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={async () => {
+                const payload = pendingBackupLogin?.data;
+                setPendingBackupLogin(null);
+                if (payload) await completePasswordLogin(payload);
+              }}
+              style={{ marginTop: 16, backgroundColor: '#0b4b75', padding: 13, borderRadius: 10, alignItems: 'center' }}
+            >
+              <Text style={{ color: '#fff', fontWeight: '900' }}>আমি কোডগুলো সেভ করেছি — ড্যাশবোর্ডে যান →</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
     </SafeAreaView>
 

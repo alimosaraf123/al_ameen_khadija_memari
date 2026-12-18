@@ -7,9 +7,33 @@ const pool = require('../db');
 const { auth, allow } = require('../middleware/auth');
 const asyncHandler = require('../utils/asyncHandler');
 const { loginRateLimit, recordFailedLogin, clearFailedLogin } = require('../middleware/security');
+const { generateSecret, buildOtpAuthUri, verifyTotp, generateBackupCodes, hashBackupCode } = require('../utils/totp');
 
 const router = express.Router();
 const passwordSchemaReady=pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_change_required BOOLEAN NOT NULL DEFAULT FALSE");
+const twofaSchemaReady = pool.query(`
+  ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS twofa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS twofa_secret TEXT,
+    ADD COLUMN IF NOT EXISTS twofa_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS twofa_backup_codes JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE users ALTER COLUMN twofa_enabled SET DEFAULT FALSE;
+  UPDATE users SET twofa_enabled = FALSE WHERE twofa_verified = FALSE AND twofa_enabled = TRUE;
+`).then(() => pool.query(`
+  INSERT INTO app_settings(setting_key, setting_value)
+  VALUES('global_2fa_enabled', 'true')
+  ON CONFLICT(setting_key) DO NOTHING;
+`)).catch(() => {});
+
+async function isGlobal2faEnabled() {
+  try {
+    const r = await pool.query(`SELECT setting_value FROM app_settings WHERE setting_key='global_2fa_enabled' LIMIT 1`);
+    if (!r.rowCount) return true;
+    return String(r.rows[0].setting_value).trim().toLowerCase() !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 const guardianSessionSchemaReady=pool.query(`
   CREATE TABLE IF NOT EXISTS guardian_login_sessions(
@@ -69,6 +93,7 @@ router.post(
   loginRateLimit,
   asyncHandler(async (req, res) => {
     await passwordSchemaReady;
+    await twofaSchemaReady;
 
     const {
       login_id,
@@ -91,6 +116,9 @@ router.post(
         COALESCE(sp.name, tp.name, gp.guardian_name, u.full_name) AS full_name,
         u.role,
         u.is_active,
+        u.twofa_enabled,
+        u.twofa_secret,
+        u.twofa_verified,
         CASE WHEN u.role = 'guardian' THEN FALSE ELSE u.password_change_required END AS password_change_required,
         COALESCE(u.photo_url, sp.photo_url, tp.photo_url, gp.photo_url) AS photo_url,
         tp.id AS teacher_id,
@@ -185,6 +213,34 @@ router.post(
       }).catch(() => {});
     } catch {}
 
+    const global2fa = await isGlobal2faEnabled();
+    const needs2fa =
+      global2fa &&
+      user.role !== 'guardian' &&
+      user.role !== 'teacher' &&
+      user.twofa_enabled === true &&
+      user.twofa_verified === true &&
+      Boolean(user.twofa_secret);
+
+    if (needs2fa) {
+      const preAuthToken = jwt.sign(
+        { userId: user.id, loginId: user.login_id, role: user.role, purpose: '2fa_verify' },
+        process.env.JWT_SECRET,
+        { expiresIn: '10m' }
+      );
+      return res.json({
+        success: true,
+        requires_2fa: true,
+        needs_setup: false,
+        pre_auth_token: preAuthToken,
+        user_preview: {
+          login_id: user.login_id,
+          full_name: user.full_name,
+          role: user.role,
+        },
+      });
+    }
+
     const token = await issueToken(user, req.body?.device_id || req.headers['x-device-id']);
 
     res.json({
@@ -205,6 +261,180 @@ router.post(
   })
 );
 
+router.post(
+  '/2fa/verify',
+  asyncHandler(async (req, res) => {
+    await twofaSchemaReady;
+    const { pre_auth_token, code, device_id } = req.body || {};
+    if (!pre_auth_token || !code) {
+      return res.status(400).json({ success: false, message: 'Verification token and 6-digit code are required.' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(String(pre_auth_token), process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({ success: false, message: '2FA session expired. Please login again with password.' });
+    }
+    if (decoded?.purpose !== '2fa_verify' || !decoded?.userId) {
+      return res.status(401).json({ success: false, message: 'Invalid 2FA session.' });
+    }
+
+    const uRes = await pool.query(
+      `SELECT u.id, u.login_id, u.role, u.is_active, u.twofa_secret, u.twofa_verified, u.twofa_backup_codes,
+              COALESCE(sp.name, tp.name, gp.guardian_name, u.full_name) AS full_name,
+              u.password_change_required,
+              COALESCE(u.photo_url, sp.photo_url, tp.photo_url, gp.photo_url) AS photo_url,
+              tp.id AS teacher_id, tp.staff_id
+       FROM users u
+       LEFT JOIN service_staff_profiles sp ON sp.user_id = u.id
+       LEFT JOIN teachers tp ON tp.user_id = u.id
+       LEFT JOIN guardian_profiles gp ON gp.user_id = u.id
+       WHERE u.id = $1 LIMIT 1`,
+      [decoded.userId]
+    );
+    if (!uRes.rowCount || !uRes.rows[0].is_active) {
+      return res.status(403).json({ success: false, message: 'Account not found or inactive.' });
+    }
+    const user = uRes.rows[0];
+    const cleanCode = String(code || '').trim();
+    const isTotpValid = verifyTotp(user.twofa_secret, cleanCode, 1);
+
+    let usedBackup = false;
+    let remainingHashes = Array.isArray(user.twofa_backup_codes) ? user.twofa_backup_codes : [];
+    if (!isTotpValid) {
+      const candidateHash = hashBackupCode(cleanCode);
+      const matchIdx = remainingHashes.indexOf(candidateHash);
+      if (matchIdx !== -1 && user.twofa_verified) {
+        usedBackup = true;
+        remainingHashes = remainingHashes.filter((_, idx) => idx !== matchIdx);
+      } else {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid 6-digit Google Authenticator code (or backup code). Please check and try again.',
+        });
+      }
+    }
+
+    let freshBackupCodes = null;
+    if (!user.twofa_verified) {
+      const generated = generateBackupCodes(10);
+      freshBackupCodes = generated.plain;
+      await pool.query(
+        'UPDATE users SET twofa_verified=TRUE, twofa_backup_codes=$1::jsonb, updated_at=NOW() WHERE id=$2',
+        [JSON.stringify(generated.hashed), user.id]
+      );
+    } else if (usedBackup) {
+      await pool.query(
+        'UPDATE users SET twofa_backup_codes=$1::jsonb, updated_at=NOW() WHERE id=$2',
+        [JSON.stringify(remainingHashes), user.id]
+      );
+    }
+
+    const token = await issueToken(user, device_id || req.headers['x-device-id']);
+    res.json({
+      success: true,
+      token,
+      backup_codes: freshBackupCodes,
+      user: {
+        id: user.id,
+        login_id: user.login_id,
+        full_name: user.full_name,
+        role: user.role,
+        photo_url: user.photo_url || null,
+        password_change_required: user.role === 'guardian' ? false : !!user.password_change_required,
+        teacher_id: user.teacher_id || null,
+        staff_id: user.staff_id || null,
+      },
+    });
+  })
+);
+
+// Self-service 2FA Account Settings endpoints (all roles except guardian & teacher)
+router.get('/2fa/status', auth, asyncHandler(async (req, res) => {
+  await twofaSchemaReady;
+  if (['guardian', 'teacher'].includes(req.user.role)) {
+    return res.json({ success: true, available: false, twofa_enabled: false, twofa_verified: false });
+  }
+  const r = await pool.query('SELECT twofa_enabled, twofa_verified FROM users WHERE id=$1', [req.user.userId]);
+  const row = r.rows[0] || {};
+  res.json({
+    success: true,
+    available: true,
+    twofa_enabled: Boolean(row.twofa_enabled && row.twofa_verified),
+    twofa_verified: Boolean(row.twofa_verified),
+  });
+}));
+
+router.post('/2fa/setup/start', auth, asyncHandler(async (req, res) => {
+  await twofaSchemaReady;
+  if (['guardian', 'teacher'].includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: '2FA is not available for Guardian or Teacher accounts.' });
+  }
+  const secret = generateSecret();
+  await pool.query(
+    'UPDATE users SET twofa_secret=$1, twofa_verified=FALSE, twofa_enabled=FALSE, updated_at=NOW() WHERE id=$2',
+    [secret, req.user.userId]
+  );
+  res.json({
+    success: true,
+    otpauth_uri: buildOtpAuthUri({ secret, accountName: req.user.loginId || `user-${req.user.userId}`, issuer: 'Al-Ameen Mission' }),
+    manual_secret: secret,
+  });
+}));
+
+router.post('/2fa/setup/confirm', auth, asyncHandler(async (req, res) => {
+  await twofaSchemaReady;
+  if (['guardian', 'teacher'].includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: '2FA is not available for Guardian or Teacher accounts.' });
+  }
+  const code = String(req.body?.code || '').trim();
+  const r = await pool.query('SELECT twofa_secret FROM users WHERE id=$1', [req.user.userId]);
+  const secret = r.rows[0]?.twofa_secret;
+  if (!secret || !verifyTotp(secret, code, 1)) {
+    return res.status(400).json({ success: false, message: 'Invalid 6-digit Google Authenticator code. Please check and try again.' });
+  }
+  const generated = generateBackupCodes(10);
+  await pool.query(
+    'UPDATE users SET twofa_enabled=TRUE, twofa_verified=TRUE, twofa_backup_codes=$1::jsonb, updated_at=NOW() WHERE id=$2',
+    [JSON.stringify(generated.hashed), req.user.userId]
+  );
+  res.json({
+    success: true,
+    twofa_enabled: true,
+    backup_codes: generated.plain,
+  });
+}));
+
+router.post('/2fa/disable', auth, asyncHandler(async (req, res) => {
+  await twofaSchemaReady;
+  if (['guardian', 'teacher'].includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: '2FA is not available for Guardian or Teacher accounts.' });
+  }
+  await pool.query(
+    `UPDATE users SET twofa_enabled=FALSE, twofa_verified=FALSE, twofa_secret=NULL, twofa_backup_codes='[]'::jsonb, updated_at=NOW() WHERE id=$1`,
+    [req.user.userId]
+  );
+  res.json({ success: true, twofa_enabled: false });
+}));
+
+router.post('/2fa/backup-codes/regenerate', auth, asyncHandler(async (req, res) => {
+  await twofaSchemaReady;
+  if (['guardian', 'teacher'].includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: '2FA is not available for Guardian or Teacher accounts.' });
+  }
+  const r = await pool.query('SELECT twofa_enabled, twofa_verified FROM users WHERE id=$1', [req.user.userId]);
+  if (!r.rowCount || !r.rows[0].twofa_enabled || !r.rows[0].twofa_verified) {
+    return res.status(400).json({ success: false, message: 'Please activate 2FA first before generating backup codes.' });
+  }
+  const generated = generateBackupCodes(10);
+  await pool.query(
+    'UPDATE users SET twofa_backup_codes=$1::jsonb, updated_at=NOW() WHERE id=$2',
+    [JSON.stringify(generated.hashed), req.user.userId]
+  );
+  res.json({ success: true, backup_codes: generated.plain });
+}));
+
 
 // ========================================
 // CURRENT USER
@@ -215,6 +445,7 @@ router.get(
   auth,
   asyncHandler(async (req, res) => {
     await passwordSchemaReady;
+    await twofaSchemaReady;
     const result = await pool.query(
       `
       SELECT
@@ -223,6 +454,9 @@ router.get(
         COALESCE(sp.name, tp.name, gp.guardian_name, u.full_name) AS full_name,
         u.role,
         u.is_active,
+        u.twofa_enabled,
+        u.twofa_secret,
+        u.twofa_verified,
         CASE WHEN u.role = 'guardian' THEN FALSE ELSE u.password_change_required END AS password_change_required,
         COALESCE(u.photo_url, sp.photo_url, tp.photo_url, gp.photo_url) AS photo_url,
         tp.id AS teacher_id,

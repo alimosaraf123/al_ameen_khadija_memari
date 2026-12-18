@@ -1,5 +1,5 @@
 const express = require('express'), bcrypt = require('bcryptjs'), pool = require('../db'); const { auth, allow } = require('../middleware/auth'); const { auditReady: ready, formatKnownLocation } = require('../middleware/governance'); const asyncHandler = require('../utils/asyncHandler'); const router = express.Router();
-router.get('/admins', auth, allow('super_admin'), asyncHandler(async (req, res) => { await ready; const q = await pool.query(`SELECT u.id,u.login_id,u.full_name,u.is_active,u.created_at,COALESCE(json_agg(p.module_key) FILTER(WHERE p.module_key IS NOT NULL),'[]') permissions FROM users u LEFT JOIN user_module_permissions p ON p.user_id=u.id WHERE u.role='admin' GROUP BY u.id ORDER BY u.full_name`); res.json({ success: true, admins: q.rows }) }));
+router.get('/admins', auth, allow('super_admin'), asyncHandler(async (req, res) => { await ready; const q = await pool.query(`SELECT u.id,u.login_id,u.full_name,u.is_active,u.twofa_enabled,u.twofa_verified,u.created_at,COALESCE(json_agg(p.module_key) FILTER(WHERE p.module_key IS NOT NULL),'[]') permissions FROM users u LEFT JOIN user_module_permissions p ON p.user_id=u.id WHERE u.role='admin' GROUP BY u.id ORDER BY u.full_name`); res.json({ success: true, admins: q.rows }) }));
 router.post('/admins', auth, allow('super_admin'), asyncHandler(async (req, res) => { const b = req.body || {}; if (!b.login_id || !b.full_name || String(b.password || '').length < 6 || b.password !== b.confirm_password) return res.status(400).json({ success: false, message: 'Name, user ID, minimum 6 character password and matching confirmation are required' }); const q = await pool.query(`INSERT INTO users(login_id,password_hash,full_name,role) VALUES($1,$2,$3,'admin') RETURNING id,login_id,full_name,role,is_active`, [String(b.login_id).trim().toLowerCase(), await bcrypt.hash(String(b.password), 12), String(b.full_name).trim()]); res.status(201).json({ success: true, admin: q.rows[0] }) }));
 router.patch('/admins/:id', auth, allow('super_admin'), asyncHandler(async (req, res) => { const b = req.body || {}; if (b.password && (String(b.password).length < 6 || b.password !== b.confirm_password)) return res.status(400).json({ success: false, message: 'Password must be at least 6 characters and confirmation must match' }); const hash = b.password ? await bcrypt.hash(String(b.password), 12) : null, q = await pool.query(`UPDATE users SET full_name=COALESCE($1,full_name),is_active=COALESCE($2,is_active),password_hash=COALESCE($3,password_hash),password_change_required=CASE WHEN $3 IS NULL THEN password_change_required ELSE TRUE END,updated_at=NOW() WHERE id=$4 AND role='admin' RETURNING id,login_id,full_name,is_active`, [b.full_name || null, b.is_active, hash, req.params.id]); if (!q.rowCount) return res.status(404).json({ success: false, message: 'Admin not found' }); res.json({ success: true, admin: q.rows[0] }) }));
 router.delete('/admins/:id', auth, allow('super_admin'), asyncHandler(async (req, res) => {
@@ -28,7 +28,7 @@ router.put('/admins/:id/permissions', auth, allow('super_admin'), asyncHandler(a
 // Super Admin Management (Separated from Office Admins)
 router.get('/super-admins', auth, allow('super_admin'), asyncHandler(async (req, res) => {
   await ready;
-  const q = await pool.query(`SELECT u.id, u.login_id, u.full_name, u.is_active, u.created_at FROM users u WHERE u.role='super_admin' ORDER BY u.id`);
+  const q = await pool.query(`SELECT u.id, u.login_id, u.full_name, u.is_active, u.twofa_enabled, u.twofa_verified, u.created_at FROM users u WHERE u.role='super_admin' ORDER BY u.id`);
   res.json({ success: true, super_admins: q.rows });
 }));
 
@@ -69,6 +69,58 @@ router.patch('/super-admins/:id', auth, allow('super_admin'), asyncHandler(async
 }));
 router.get('/settings', auth, allow('super_admin'), asyncHandler(async (req, res) => { const q = await pool.query('SELECT setting_key,setting_value,updated_at FROM app_settings ORDER BY setting_key'); res.json({ success: true, settings: q.rows }) }));
 router.put('/settings/:key', auth, allow('super_admin'), asyncHandler(async (req, res) => { const q = await pool.query(`INSERT INTO app_settings(setting_key,setting_value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW() RETURNING *`, [req.params.key, String(req.body?.value || '')]); res.json({ success: true, setting: q.rows[0] }) }));
+
+// 2FA Management (All non-guardian, non-teacher accounts)
+router.get('/2fa/overview', auth, allow('super_admin'), asyncHandler(async (req, res) => {
+  await ready;
+  const g = await pool.query(`SELECT setting_value FROM app_settings WHERE setting_key='global_2fa_enabled' LIMIT 1`);
+  const global2fa = g.rowCount ? String(g.rows[0].setting_value).trim().toLowerCase() !== 'false' : true;
+  const u = await pool.query(`
+    SELECT id, login_id, full_name, role, is_active, twofa_enabled, twofa_verified
+    FROM users
+    WHERE role NOT IN ('guardian', 'teacher')
+    ORDER BY CASE role WHEN 'super_admin' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END, full_name, login_id
+  `);
+  res.json({ success: true, global_2fa_enabled: global2fa, users: u.rows });
+}));
+
+router.put('/2fa/global', auth, allow('super_admin'), asyncHandler(async (req, res) => {
+  const enabled = req.body?.enabled !== false;
+  await pool.query(
+    `INSERT INTO app_settings(setting_key, setting_value, updated_at)
+     VALUES('global_2fa_enabled', $1, NOW())
+     ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=NOW()`,
+    [enabled ? 'true' : 'false']
+  );
+  res.json({ success: true, global_2fa_enabled: enabled });
+}));
+
+router.patch('/2fa/user/:id', auth, allow('super_admin'), asyncHandler(async (req, res) => {
+  const userId = req.params.id;
+  const { twofa_enabled, reset } = req.body || {};
+  const chk = await pool.query('SELECT id, role FROM users WHERE id=$1', [userId]);
+  if (!chk.rowCount) return res.status(404).json({ success: false, message: 'User not found' });
+  if (['guardian', 'teacher'].includes(chk.rows[0].role)) {
+    return res.status(400).json({ success: false, message: '2FA is not applicable for guardian or teacher accounts.' });
+  }
+  if (reset) {
+    const q = await pool.query(
+      `UPDATE users SET twofa_secret=NULL, twofa_verified=FALSE, twofa_backup_codes='[]'::jsonb, twofa_enabled=COALESCE($1, twofa_enabled), updated_at=NOW()
+       WHERE id=$2 RETURNING id, login_id, full_name, role, is_active, twofa_enabled, twofa_verified`,
+      [typeof twofa_enabled === 'boolean' ? twofa_enabled : null, userId]
+    );
+    return res.json({ success: true, user: q.rows[0], message: '2FA reset. User will scan a new QR code on next login.' });
+  }
+  if (typeof twofa_enabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'twofa_enabled (boolean) or reset=true is required.' });
+  }
+  const q = await pool.query(
+    `UPDATE users SET twofa_enabled=$1, updated_at=NOW()
+     WHERE id=$2 RETURNING id, login_id, full_name, role, is_active, twofa_enabled, twofa_verified`,
+    [twofa_enabled, userId]
+  );
+  res.json({ success: true, user: q.rows[0] });
+}));
 function formatAuditItem(row, index) {
   const p = String(row.path || '').toLowerCase();
   const m = String(row.method || 'POST').toUpperCase();

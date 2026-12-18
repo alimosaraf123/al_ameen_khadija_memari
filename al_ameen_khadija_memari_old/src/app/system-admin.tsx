@@ -187,6 +187,12 @@ export default function SystemAdmin() {
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
 
+  // 2FA Control state
+  const [global2fa, setGlobal2fa] = useState(true);
+  const [twofaUsers, setTwofaUsers] = useState<any[]>([]);
+  const [twofaBusyId, setTwofaBusyId] = useState<string | number | null>(null);
+  const [show2faUsers, setShow2faUsers] = useState(false);
+
   const load = async () => {
     const u = await getUser<any>();
     if (u?.role !== 'super_admin') {
@@ -194,14 +200,17 @@ export default function SystemAdmin() {
       return;
     }
     try {
-      const [a, sa, s] = await Promise.all([
+      const [a, sa, s, tfa] = await Promise.all([
         api('/api/system-admin/admins'),
         api('/api/system-admin/super-admins'),
         api('/api/system-admin/settings'),
+        api('/api/system-admin/2fa/overview').catch(() => ({ global_2fa_enabled: true, users: [] })),
       ]);
       setAdmins(a.admins || []);
       setSuperAdmins(sa.super_admins || []);
       setSettings(s.settings || []);
+      setGlobal2fa(tfa?.global_2fa_enabled !== false);
+      setTwofaUsers(tfa?.users || []);
     } catch (e: any) {
       Alert.alert('System Admin', e.message);
     }
@@ -469,6 +478,58 @@ export default function SystemAdmin() {
     setPermissions((prev) => prev.filter((k) => !groupKeys.has(k)));
   };
 
+  const toggleGlobal2fa = async () => {
+    setTwofaBusyId('global');
+    try {
+      const nextVal = !global2fa;
+      await api('/api/system-admin/2fa/global', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: nextVal }),
+      });
+      setGlobal2fa(nextVal);
+    } catch (e: any) {
+      Alert.alert('2FA Error', e?.message || 'Could not update Global 2FA');
+    } finally {
+      setTwofaBusyId(null);
+    }
+  };
+
+  const toggleUser2fa = async (u: any) => {
+    setTwofaBusyId(u.id);
+    try {
+      const nextVal = !(u.twofa_enabled !== false);
+      const res = await api(`/api/system-admin/2fa/user/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ twofa_enabled: nextVal }),
+      });
+      if (res?.user) {
+        setTwofaUsers((prev) => prev.map((item) => (item.id === u.id ? res.user : item)));
+      }
+    } catch (e: any) {
+      Alert.alert('2FA Error', e?.message || 'Could not update user 2FA');
+    } finally {
+      setTwofaBusyId(null);
+    }
+  };
+
+  const resetUser2fa = async (u: any) => {
+    setTwofaBusyId(u.id);
+    try {
+      const res = await api(`/api/system-admin/2fa/user/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reset: true }),
+      });
+      if (res?.user) {
+        setTwofaUsers((prev) => prev.map((item) => (item.id === u.id ? res.user : item)));
+      }
+      Alert.alert('2FA Reset', `${u.login_id}-এর Google Authenticator রিসেট হয়েছে। পরের বার লগইন করলে নতুন QR কোড দেখাবে।`);
+    } catch (e: any) {
+      Alert.alert('2FA Reset Error', e?.message || 'Could not reset user 2FA');
+    } finally {
+      setTwofaBusyId(null);
+    }
+  };
+
   return (
     <SafeAreaView style={s.page}>
       <ScrollView contentContainerStyle={s.body}>
@@ -481,6 +542,90 @@ export default function SystemAdmin() {
             <Text style={{ fontWeight: '700' }}>‹ Back</Text>
           </TouchableOpacity>
           <Text style={s.title}>System Administration</Text>
+        </View>
+
+        {/* ============================================================== */}
+        {/* SECTION 0: GOOGLE AUTHENTICATOR 2FA CONTROL                    */}
+        {/* ============================================================== */}
+        <View style={[s.card, { borderColor: '#0369a1', borderWidth: 2 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.heading, { color: '#0369a1' }]}>🔐 Google Authenticator 2FA Control</Text>
+              <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                Guardian ও Teacher বাদে বাকি সব ইউজারদের (Super Admin, Admin, Office, Gateman, Staff) জন্য ২-ধাপের নিরাপত্তা। যেকোনো সময় কারও 2FA Temp Off / On বা Reset করতে পারবেন।
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity
+                onPress={() => setShow2faUsers((prev) => !prev)}
+                style={{
+                  backgroundColor: '#e0f2fe',
+                  borderWidth: 1,
+                  borderColor: '#7dd3fc',
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={{ color: '#0369a1', fontWeight: '800', fontSize: 13 }}>
+                  {show2faUsers ? `▲ Hide (${twofaUsers.length})` : `▼ Show Users (${twofaUsers.length})`}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={twofaBusyId === 'global'}
+                onPress={() => void toggleGlobal2fa()}
+                style={{
+                  backgroundColor: global2fa ? '#15803d' : '#b91c1c',
+                  paddingVertical: 10,
+                  paddingHorizontal: 14,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={s.white}>
+                  {twofaBusyId === 'global' ? 'Saving...' : `Master 2FA: ${global2fa ? 'ON' : 'OFF'}`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {show2faUsers && (
+          <View style={{ gap: 8, marginTop: 8 }}>
+            {twofaUsers.map((u) => {
+              const isOn = u.twofa_enabled !== false;
+              const isBusy = twofaBusyId === u.id;
+              return (
+                <View key={u.id} style={[s.admin, { borderColor: '#e2e8f0', borderWidth: 1, backgroundColor: '#fff' }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.bold}>
+                      {u.full_name || u.login_id} <Text style={{ color: '#0369a1' }}>({u.login_id})</Text>
+                    </Text>
+                    <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                      Role: <Text style={{ fontWeight: '700' }}>{u.role}</Text> | 2FA:{' '}
+                      <Text style={{ fontWeight: '800', color: isOn ? '#15803d' : '#b91c1c' }}>
+                        {isOn ? 'ON' : 'TEMP OFF'}
+                      </Text>{' '}
+                      | Setup: <Text style={{ fontWeight: '700' }}>{u.twofa_verified ? '✓ Scanned' : 'Pending QR Scan'}</Text>
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    disabled={isBusy}
+                    onPress={() => void toggleUser2fa(u)}
+                    style={isOn ? s.danger : s.ok}
+                  >
+                    <Text style={s.white}>{isOn ? 'Temp Off' : 'Turn On'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={isBusy}
+                    onPress={() => void resetUser2fa(u)}
+                    style={s.reset}
+                  >
+                    <Text style={s.white}>Reset QR</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+          )}
         </View>
 
         {/* ============================================================== */}

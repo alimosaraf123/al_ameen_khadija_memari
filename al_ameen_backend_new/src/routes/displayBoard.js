@@ -103,10 +103,52 @@ async function weeklyResult(batchId) {
   return { exam: { exam_name: batch.exam_name, class_name: batch.class_name, session_name: '', published_at: batch.exam_date }, subjects: [{ id: batch.subject_id, subject_name: batch.subject_name, full_marks: batch.full_marks }], students };
 }
 
-router.get('/public', asyncHandler(async (req, res) => {
+const PUBLIC_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes so Neon can auto-suspend between refreshes
+let publicSnapshotCache = null;
+
+function invalidatePublicCache() {
+  publicSnapshotCache = null;
+}
+
+async function getPublicSnapshot(date) {
+  if (
+    publicSnapshotCache &&
+    publicSnapshotCache.date === date &&
+    Date.now() - publicSnapshotCache.loadedAt < PUBLIC_CACHE_TTL_MS
+  ) {
+    return publicSnapshotCache;
+  }
+
   const config = await settings();
+  const [vx, xi, coaching] = await Promise.all([
+    routine('v_x', date),
+    routine('xi_xii', date),
+    routine('coaching', date),
+  ]);
+  const routinesByGroup = { v_x: vx, xi_xii: xi, coaching };
+
+  let resultData = null;
+  if (config.result_type === 'weekly' && config.weekly_result_batch_id) {
+    resultData = await weeklyResult(config.weekly_result_batch_id);
+  } else if (config.result_exam_id) {
+    resultData = await result(config.result_exam_id);
+  }
+
+  publicSnapshotCache = {
+    date,
+    loadedAt: Date.now(),
+    config,
+    routinesByGroup,
+    resultData,
+  };
+  return publicSnapshotCache;
+}
+
+router.get('/public', asyncHandler(async (req, res) => {
   const date = today();
   const now = istTime();
+  const snapshot = await getPublicSnapshot(date);
+  const config = snapshot.config;
   const activeNotices = Array.isArray(config.display_notices) ? config.display_notices.map((notice, index) => ({
     id: String(notice?.id || `display-${index}`), title: String(notice?.title || ''), notice_text: String(notice?.notice_text || ''), notice_type: 'Display only', attachment_url: notice?.attachment_url || null,
     start_time: String(notice?.start_time || '00:00'), end_time: String(notice?.end_time || '23:59'), active: notice?.active !== false,
@@ -139,7 +181,7 @@ router.get('/public', asyncHandler(async (req, res) => {
   const playlist = [];
   if (isAutoOrDisplay) {
     for (const group of scheduledGroups) {
-      const item = await routine(group, date);
+      const item = snapshot.routinesByGroup[group] || null;
       if (item) playlist.push({ mode: 'routine', routine: item, group });
     }
     for (const notice of activeNotices) {
@@ -149,7 +191,7 @@ router.get('/public', asyncHandler(async (req, res) => {
       playlist.push({ mode: 'weekly_exam', weekly_exam_items: config.weekly_exam_items, date: config.weekly_test_date || date });
     }
     if (isTimingActive(config.result_start_time, config.result_end_time)) {
-      const item = config.result_type === 'weekly' ? await weeklyResult(config.weekly_result_batch_id) : await result(config.result_exam_id);
+      const item = snapshot.resultData;
       if (item) playlist.push({ mode: 'result', result: item });
     }
     if (isTimingActive(config.seating_start_time, config.seating_end_time) && Array.isArray(config.seating_rooms) && config.seating_rooms.length) {
@@ -209,7 +251,7 @@ router.get('/public', asyncHandler(async (req, res) => {
       payload.routine = null;
       payload.routines = [];
     } else {
-      const allRoutines = await Promise.all(groups.map(async group => ({ group, routine: await routine(group, date) })));
+      const allRoutines = groups.map(group => ({ group, routine: snapshot.routinesByGroup[group] || null }));
       payload.routines = allRoutines.filter(r => r.routine);
       payload.routine = payload.routines[0]?.routine || null;
       if (groups.length === 1) {
@@ -224,7 +266,7 @@ router.get('/public', asyncHandler(async (req, res) => {
     })).filter(notice => notice.active && (notice.title || notice.notice_text || notice.attachment_url) && now >= notice.start_time && now <= notice.end_time) : [];
     payload.notices = displayNotices;
   }
-  if (effectiveMode === 'result') payload.result = now >= config.result_start_time && now <= config.result_end_time ? (config.result_type === 'weekly' ? await weeklyResult(config.weekly_result_batch_id) : await result(config.result_exam_id)) : null;
+  if (effectiveMode === 'result') payload.result = now >= config.result_start_time && now <= config.result_end_time ? snapshot.resultData : null;
   if (effectiveMode === 'weekly_exam') {
     payload.weekly_exam_items = now >= config.weekly_start_time && now <= config.weekly_end_time && Array.isArray(config.weekly_exam_items) ? config.weekly_exam_items : [];
     payload.weekly_test_date = config.weekly_test_date || null;
@@ -335,6 +377,7 @@ router.put('/control', auth, allow('super_admin', 'admin'), asyncHandler(async (
 
   console.log('[PUT /control] Updating DB with:', { mode, group, vxStart, vxEnd, xiStart, xiEnd, coachingStart, coachingEnd, weeklyTestDate });
   await pool.query(`UPDATE display_board_settings SET mode=$1,routine_group=$2,class_end_time=$3,coaching_start_time=$4,coaching_end_time=$5,v_x_start_time=$6,v_x_end_time=$7,xi_xii_start_time=$8,xi_xii_end_time=$9,weekly_start_time=$10,weekly_end_time=$11,weekly_test_date=$12,result_start_time=$13,result_end_time=$14,result_type=$15,result_exam_id=$16,weekly_result_batch_id=$17,notice_ids=$18::jsonb,display_notices=$19::jsonb,weekly_exam_items=$20::jsonb,seating_start_time=$21,seating_end_time=$22,seating_title=$23,seating_rooms=$24::jsonb,display_videos=$25::jsonb,updated_at=NOW(),updated_by=$26 WHERE id=1`, [mode, group, endTime, coachingStart, coachingEnd, vxStart, vxEnd, xiStart, xiEnd, weeklyStart, weeklyEnd, weeklyTestDate, resultStart, resultEnd, resultType, resultId, weeklyResultBatchId, JSON.stringify(noticeIds), JSON.stringify(displayNotices), JSON.stringify(weeklyItems), seatingStart, seatingEnd, seatingTitle, JSON.stringify(seatingRooms), JSON.stringify(displayVideos), req.user.userId]);
+  invalidatePublicCache();
   console.log('[PUT /control] DB updated successfully');
   res.json({ success: true, settings: await settings() });
 }));
