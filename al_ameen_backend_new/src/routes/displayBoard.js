@@ -456,4 +456,5 @@ router.post('/parse-seating-excel', auth, allow('super_admin', 'admin', 'teacher
   res.json({ success: true, title, rooms });
 }));
 
+router.invalidatePublicCache = invalidatePublicCache;
 module.exports = router;

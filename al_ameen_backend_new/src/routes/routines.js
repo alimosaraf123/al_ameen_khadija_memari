@@ -168,6 +168,7 @@ router.post('/manager/backup/restore',auth,allow('super_admin','admin'),disallow
   }
   await client.query('COMMIT');
   for(const item of added){if(item.routine_kind==='daily'&&item.is_published)await publishRoutineJpg({group:item.group_name,date:String(item.routine_date).slice(0,10),data:item.grid_data,userId:req.user.userId});}
+  require('./displayBoard').invalidatePublicCache?.();
   res.json({success:true,added:added.length,skipped,message:`${added.length} routine entr${added.length===1?'y':'ies'} added; ${skipped} existing entr${skipped===1?'y':'ies'} skipped.`});
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }));
@@ -836,6 +837,7 @@ router.post('/manager',auth,allow('super_admin','admin'),disallowRoutineModifier
  if(saveMode==='final'){
   sendPushForRoutine({group:b.group_name,date:b.routine_date}).catch(err=>console.error('Routine push notification failed:',err.message));
  }
+ require('./displayBoard').invalidatePublicCache?.();
  res.json({success:true,routine:r.rows[0],published_image_url:publishedImageUrl,message:isMaster?'Weekday Master routine saved':saveMode==='draft'?'Routine draft saved':saveMode==='record'?'Class record saved successfully':'Final routine published as JPG'});
 }));
 
@@ -856,6 +858,7 @@ router.post('/manager/coaching-times',auth,allow('super_admin','admin'),disallow
   }
   await pool.query('UPDATE routine_manager_grids SET grid_data=$1::jsonb,updated_at=NOW() WHERE id=$2',[JSON.stringify({...data,times,cells}),row.id]);
  }
+ require('./displayBoard').invalidatePublicCache?.();
  res.json({success:true,updated:rows.length,message:`Coaching times updated in ${rows.length} coaching routines`});
 }));
 
@@ -867,6 +870,7 @@ router.post('/manager/coaching-rooms',auth,allow('super_admin','admin'),disallow
   const data=row.grid_data||{};
   await pool.query('UPDATE routine_manager_grids SET grid_data=$1::jsonb,updated_at=NOW() WHERE id=$2',[JSON.stringify({...data,rooms}),row.id]);
  }
+ require('./displayBoard').invalidatePublicCache?.();
  res.json({success:true,updated:rows.length,message:`Coaching rooms updated in ${rows.length} coaching routines`});
 }));
 
@@ -882,6 +886,7 @@ router.post('/manager/academic-periods',auth,allow('super_admin','admin'),disall
   }
   await pool.query('UPDATE routine_manager_grids SET grid_data=$1::jsonb,updated_at=NOW() WHERE id=$2',[JSON.stringify({...data,periods,cells}),row.id]);
  }
+ require('./displayBoard').invalidatePublicCache?.();
  res.json({success:true,updated:masters.length,message:`Academic periods updated in ${masters.length} weekly masters`});
 }));
 
@@ -894,6 +899,7 @@ router.delete('/manager/:id',auth,allow('super_admin','admin'),disallowRoutineMo
   const groupTitle={v_x:'Class V-X',xi_xii:'Class XI-XII',coaching:'Coaching'}[item.group_name]||item.group_name;
   await pool.query('UPDATE routines SET is_active=FALSE WHERE routine_date=$1 AND title=$2',[item.routine_date,`${groupTitle} Routine`]);
  }
+ require('./displayBoard').invalidatePublicCache?.();
  res.json({success:true,message:item.routine_kind==='daily'?'Published routine deleted':item.routine_kind==='draft'?'Draft routine deleted':'Master routine deleted'});
 }));
 
