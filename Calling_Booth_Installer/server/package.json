@@ -21,6 +21,8 @@
     "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
+    "axios": "^1.21.1",
+    "mpg123-decoder": "^1.0.3",
     "multer": "^2.0.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.4.299",

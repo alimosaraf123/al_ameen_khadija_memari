@@ -3,6 +3,7 @@ const os = require('os');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const pool = require('../db');
 const { checkStudentCallingSchedule, getStudentGuardianOptions } = require('../routes/callingBooth');
 const callingScheduleRouter = require('../routes/callingSchedule');
@@ -17,12 +18,54 @@ let lastYealinkRinfo = { address: YEALINK_IP, port: 5060 };
 
 // Load IVR Audio Prompt (Bengali & English)
 const IVR_AUDIO_PATH = path.join(__dirname, 'prompt_ivr.alaw');
+const NOT_ALLOWED_AUDIO_PATH = path.join(__dirname, 'prompt_not_allowed.alaw');
 let ivrAudioBuffer = null;
+let notAllowedAudioBuffer = null;
 try {
   if (fs.existsSync(IVR_AUDIO_PATH)) {
     ivrAudioBuffer = fs.readFileSync(IVR_AUDIO_PATH);
     console.log(`[Yealink SIP Bridge] Loaded IVR audio prompt (${ivrAudioBuffer.length} bytes, ${(ivrAudioBuffer.length / 8000).toFixed(1)}s)`);
   }
+  if (fs.existsSync(NOT_ALLOWED_AUDIO_PATH)) {
+    notAllowedAudioBuffer = fs.readFileSync(NOT_ALLOWED_AUDIO_PATH);
+    console.log(`[Yealink SIP Bridge] Loaded Not-Allowed audio prompt (${notAllowedAudioBuffer.length} bytes, ${(notAllowedAudioBuffer.length / 8000).toFixed(1)}s)`);
+  }
+
+const ttsAudioCache = new Map();
+function lin2alawSample(s) {
+  let sign = (~s >> 8) & 0x80;
+  if (!sign) s = -s;
+  if (s > 32635) s = 32635;
+  let exp = 7;
+  for (let mask = 0x4000; (s & mask) === 0 && exp > 0; exp--, mask >>= 1);
+  const mant = (s >> (exp === 0 ? 4 : exp + 3)) & 0x0f;
+  return (sign | (exp << 4) | mant) ^ 0x55;
+}
+function getNotAllowedAudio(text) {
+  if (!text) return Promise.resolve(notAllowedAudioBuffer);
+  if (ttsAudioCache.has(text)) return Promise.resolve(ttsAudioCache.get(text));
+  if (process.platform !== 'win32') return Promise.resolve(notAllowedAudioBuffer);
+  return new Promise((resolve) => {
+    const tmpWav = path.join(os.tmpdir(), `pa_na_${Date.now()}_${Math.floor(Math.random() * 1000)}.wav`);
+    const safeText = String(text).replace(/'/g, '');
+    const psCmd = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(8000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${tmpWav.replace(/\\/g, '\\\\')}', $f); $s.Speak('${safeText}'); $s.Dispose()`;
+    execFile('powershell', ['-NoProfile', '-Command', psCmd], { timeout: 5000 }, (err) => {
+      try {
+        if (err || !fs.existsSync(tmpWav)) return resolve(notAllowedAudioBuffer);
+        const wav = fs.readFileSync(tmpWav);
+        try { fs.unlinkSync(tmpWav); } catch {}
+        if (wav.length <= 44) return resolve(notAllowedAudioBuffer);
+        const pcm = wav.subarray(44);
+        const out = Buffer.alloc(Math.floor(pcm.length / 2));
+        for (let i = 0; i < out.length; i++) out[i] = lin2alawSample(pcm.readInt16LE(i * 2));
+        ttsAudioCache.set(text, out);
+        resolve(out);
+      } catch {
+        resolve(notAllowedAudioBuffer);
+      }
+    });
+  });
+}
 } catch (e) {
   console.warn('[Yealink SIP Bridge] Could not load IVR audio prompt:', e.message);
 }
@@ -179,18 +222,93 @@ function markParentAnswered(session, reason = 'voice_detected') {
   }
 }
 
+function hasActiveStudentCall(studentId) {
+  if (!studentId) return false;
+  for (const s of activeSessions.values()) {
+    if (s && s.studentId === studentId && s.state !== 'ENDED') {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function reserveStudentCallSlot(session) {
+  if (!session || !session.studentId || session.callLogId) return;
+  try {
+    const res = await pool.query(
+      `INSERT INTO hostel_call_logs (
+         student_id, student_name, registration_no, class_name,
+         contact_person, phone_number, call_status,
+         call_duration_seconds, max_allowed_seconds, is_emergency_call,
+         sim_slot, gateway_type, notes, started_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 'initiated', 0, $7, $8, $9, $10, $11, $12)
+       RETURNING id`,
+      [
+        session.studentId,
+        session.studentName,
+        session.regNo,
+        session.className,
+        session.relation || 'Pending Selection',
+        session.dialedNumber,
+        session.timeLimitSeconds || 480,
+        Boolean(session.isEmergency),
+        'SIM 1 (Port 2)',
+        'VG204O + CCL FCT',
+        'Call initiated',
+        session.startedAt || new Date()
+      ]
+    );
+    if (res.rows[0]?.id) {
+      session.callLogId = res.rows[0].id;
+    }
+  } catch (err) {
+    console.error('[Yealink SIP] Failed to reserve call slot:', err.message);
+  }
+}
+
 function beginWaitingForAnswer(session) {
   if (!session || session.waitingForAnswer || session.answeredAt) return;
   session.waitingForAnswer = true;
   session.gw200Received = true;
   session.gwDialedAt = Date.now();
   session.nonRingSpeechFrames = 0;
-  console.log(`[Yealink SIP] Gateway connected (ringing/early media). Listening for parent pickup before starting talk timer...`);
+  session.studentSpeechFrames = 0;
+  session.gwSpeechSeen = false;
+  session.lastGwSpeechAt = 0;
+  console.log(`[Yealink SIP] Gateway connected (ringing/caller-tune). Waiting for two-way conversation before starting talk timer...`);
   session.answerFallbackTimer = setTimeout(() => {
     if (!session.answeredAt && (session.state === 'BRIDGED' || session.gw200Received)) {
-      markParentAnswered(session, '45s_safety_fallback');
+      console.log(`[Yealink SIP] No conversation detected within 75s for ${session.regNo || session.dialedNumber}. Ending unanswered call without charging talk time.`);
+      endCallSession(session, 'no_answer');
     }
-  }, 45000);
+  }, 75000);
+}
+
+function detectStudentAudio(session, msg) {
+  if (!session || !session.waitingForAnswer || session.answeredAt) return;
+  if (!session.gwDialedAt || (Date.now() - session.gwDialedAt) < 4500) return;
+
+  const pcm = decodeRtpToPcm16(msg);
+  if (!pcm || pcm.length === 0) return;
+
+  let sumSq = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    sumSq += pcm[i] * pcm[i];
+  }
+  const meanEnergy = sumSq / pcm.length;
+  if (meanEnergy < 15000) {
+    session.studentSpeechFrames = Math.max(0, (session.studentSpeechFrames || 0) - 0.25);
+    return;
+  }
+
+  session.studentSpeechFrames = (session.studentSpeechFrames || 0) + 1;
+  if (
+    session.studentSpeechFrames >= 18 &&
+    session.gwSpeechSeen &&
+    Date.now() - (session.lastGwSpeechAt || 0) <= 10000
+  ) {
+    markParentAnswered(session, 'two_way_conversation');
+  }
 }
 
 function detectAnswerFromGatewayAudio(session, msg) {
@@ -223,10 +341,14 @@ function detectAnswerFromGatewayAudio(session, msg) {
     return;
   }
 
-  // Broadband speech / voice energy detected
+  // Non-ring audio from gateway (could be parent voice OR caller tune)
   session.nonRingSpeechFrames = (session.nonRingSpeechFrames || 0) + 1;
   if (session.nonRingSpeechFrames >= 8) {
-    markParentAnswered(session, 'voice_detected');
+    session.gwSpeechSeen = true;
+    session.lastGwSpeechAt = Date.now();
+    if ((session.studentSpeechFrames || 0) >= 18) {
+      markParentAnswered(session, 'two_way_conversation');
+    }
   }
 }
 
@@ -484,11 +606,22 @@ function parseSipMessage(msgStr) {
   return { firstLine, headers, sdpBody };
 }
 
-function startIvrPromptStream(session) {
-  if (!ivrAudioBuffer || ivrAudioBuffer.length === 0) {
+async function startIvrPromptStream(session) {
+  let promptBuf = ivrAudioBuffer;
+  if (Array.isArray(session.options) && session.options.length > 0) {
+    const ivrText = session.options
+      .map(o => `Press ${o.key} for ${o.relation || 'Guardian'}`)
+      .join('. ') + '.';
+    const dynamicBuf = await getNotAllowedAudio(ivrText);
+    if (dynamicBuf && dynamicBuf.length > 0) {
+      promptBuf = dynamicBuf;
+    }
+  }
+  if (!promptBuf || promptBuf.length === 0) {
     console.warn('[Yealink SIP Bridge] No IVR audio prompt buffer loaded.');
     return;
   }
+  if (session.state !== 'IVR') return;
 
   let rtpSeq = Math.floor(Math.random() * 5000);
   let rtpTimestamp = Math.floor(Math.random() * 100000);
@@ -497,10 +630,10 @@ function startIvrPromptStream(session) {
 
   session.ivrInterval = setInterval(() => {
     if (session.state !== 'IVR') return;
-    if (audioOffset + 160 > ivrAudioBuffer.length) {
+    if (audioOffset + 160 > promptBuf.length) {
       audioOffset = 0; // loop prompt until student presses digit
     }
-    const chunk = ivrAudioBuffer.slice(audioOffset, audioOffset + 160);
+    const chunk = promptBuf.slice(audioOffset, audioOffset + 160);
     audioOffset += 160;
 
     const packet = Buffer.alloc(12 + chunk.length);
@@ -517,13 +650,7 @@ function startIvrPromptStream(session) {
     }
   }, 20);
 
-  // 15 seconds timeout if student doesn't press any key: default to Option 1 (Father)
-  session.ivrTimeout = setTimeout(() => {
-    if (session.state === 'IVR') {
-      console.log(`[Yealink SIP] IVR timeout (15s) for student ${session.regNo}. Automatically connecting to Option 1.`);
-      triggerIvrChoice(session, 1);
-    }
-  }, 15000);
+  // Wait until student presses a key (no auto-connect timeout)
 }
 
 function triggerIvrChoice(session, choiceDigit) {
@@ -583,7 +710,8 @@ function sendInviteToGateway(session) {
   session.gwDialedNumber = dialDigitsForGw;
 
   const fromTag = Math.floor(Math.random() * 1000000);
-  const gwFromHeader = `<sip:8001@${localIp}>;tag=${fromTag}`;
+  const gwFromUser = session.callerUser && ALLOWED_BOOTH_EXTENSIONS.has(session.callerUser) && session.callerUser !== '8001' ? session.callerUser : '8001';
+  const gwFromHeader = `<sip:${gwFromUser}@${localIp}>;tag=${fromTag}`;
   session.gwFromHeader = gwFromHeader;
   session.gwPlaced = true;
 
@@ -599,6 +727,7 @@ function sendInviteToGateway(session) {
     `a=rtpmap:101 telephone-event/8000\r\n` +
     `a=fmtp:101 0-15\r\n` +
     `a=sendrecv\r\n`;
+  session.gwSdp = gwSdp;
 
   const gwInvite = 
     `INVITE sip:${dialDigitsForGw}@${GATEWAY_IP}:${GATEWAY_PORT} SIP/2.0\r\n` +
@@ -607,7 +736,7 @@ function sendInviteToGateway(session) {
     `To: <sip:${dialDigitsForGw}@${GATEWAY_IP}:${GATEWAY_PORT}>\r\n` +
     `Call-ID: ${session.gwCallId}\r\n` +
     `CSeq: 1 INVITE\r\n` +
-    `Contact: <sip:8001@${localIp}:${SIP_PORT}>\r\n` +
+    `Contact: <sip:${gwFromUser}@${localIp}:${SIP_PORT}>\r\n` +
     `User-Agent: Al-Ameen-SIP-Bridge\r\n` +
     `Content-Type: application/sdp\r\n` +
     `Content-Length: ${Buffer.byteLength(gwSdp)}\r\n\r\n` +
@@ -716,20 +845,21 @@ function startSipBridge() {
           serverSocket.send(Buffer.from(ack401), GATEWAY_PORT, GATEWAY_IP);
 
           const authHeader = computeDigestAuth('8001', '', 'INVITE', uri, headers['www-authenticate']);
+          const sdpToUse = session.gwSdp || session.sdpBody || '';
           
           const authInvite = 
             `INVITE ${uri} SIP/2.0\r\n` +
             `Via: SIP/2.0/UDP ${localIp}:${SIP_PORT};branch=z9hG4bK${Math.floor(Math.random() * 1000000)}\r\n` +
-            `From: <sip:8001@${localIp}>;tag=${Math.floor(Math.random() * 1000000)}\r\n` +
-            `To: <sip:${session.dialedNumber}@${GATEWAY_IP}:${GATEWAY_PORT}>\r\n` +
+            `From: ${session.gwFromHeader || `<sip:8001@${localIp}>;tag=${Math.floor(Math.random() * 1000000)}`}\r\n` +
+            `To: <sip:${session.gwDialedNumber || session.dialedNumber}@${GATEWAY_IP}:${GATEWAY_PORT}>\r\n` +
             `Call-ID: ${session.gwCallId}\r\n` +
             `CSeq: 2 INVITE\r\n` +
             `Authorization: ${authHeader}\r\n` +
             `Contact: <sip:8001@${localIp}:${SIP_PORT}>\r\n` +
             `User-Agent: Al-Ameen-SIP-Bridge\r\n` +
             `Content-Type: application/sdp\r\n` +
-            `Content-Length: ${Buffer.byteLength(session.sdpBody || '')}\r\n\r\n` +
-            (session.sdpBody || '');
+            `Content-Length: ${Buffer.byteLength(sdpToUse)}\r\n\r\n` +
+            sdpToUse;
 
           serverSocket.send(Buffer.from(authInvite), GATEWAY_PORT, GATEWAY_IP);
           return;
@@ -759,6 +889,37 @@ function startSipBridge() {
           serverSocket.send(Buffer.from(gwAckImmediate), GATEWAY_PORT, GATEWAY_IP);
         }
 
+        if (session.isDueReminder) {
+          if (sdpBody) {
+            const gwMedia = extractAudioPortAndIp(sdpBody, GATEWAY_IP);
+            session.gwRtpRemotePort = gwMedia.port;
+            session.gwRtpRemoteIp = gwMedia.ip;
+            session.state = 'BRIDGED';
+            console.log(`[DueReminder SIP] Gateway RTP media linked: ${session.gwRtpRemoteIp}:${session.gwRtpRemotePort}`);
+          }
+
+          if (statusCode === 200 && !session.gw200Received) {
+            session.gw200Received = true;
+            session.waitingForAnswer = true;
+            session.gwDialedAt = Date.now();
+            session.nonRingSpeechFrames = 0;
+            session.gwSpeechSeen = false;
+            console.log(`[DueReminder SIP] Gateway 200 OK received for ${session.dialedNumber}. Waiting for answer/speech...`);
+            session.dueAnswerTimer = setTimeout(() => {
+              if (!session.duePlaying && !session.cleanedUp) {
+                console.log(`[DueReminder SIP] No answer speech detected within 45s for ${session.dialedNumber}.`);
+                endCallSession(session, 'no_answer');
+              }
+            }, 45000);
+          }
+
+          if (statusCode >= 400 && (statusCode !== 401 || session.authRetried)) {
+            console.warn(`[DueReminder SIP] Gateway call failed with ${statusCode} for ${session.dialedNumber}.`);
+            endCallSession(session, 'failed_' + statusCode);
+          }
+          return;
+        }
+
         // In IVR mode, Yealink was pre-answered for the voice menu.
         // Link audio when Gateway sends 180/183/200, and start timer when parent answers
         if (session.isIvr) {
@@ -774,7 +935,7 @@ function startSipBridge() {
             beginWaitingForAnswer(session);
           }
 
-          if (statusCode >= 400 && statusCode !== 401) {
+          if (statusCode >= 400 && (statusCode !== 401 || session.authRetried)) {
             console.warn(`[Yealink SIP] Gateway call failed with ${statusCode}. Ending call.`);
             endCallSession(session, 'failed_' + statusCode);
           }
@@ -970,7 +1131,8 @@ function startSipBridge() {
           startedAt: new Date(),
           answeredAt: null
         };
-        activeSessions.set(headers['call-id'], session);
+        session.callerUser = callerUser;
+      activeSessions.set(headers['call-id'], session);
         activeSessions.set(ylCallId, session);
 
         // 100 Trying to gateway immediately
@@ -1080,10 +1242,93 @@ function startSipBridge() {
         }
 
         if (student) {
+          if (hasActiveStudentCall(student.id)) {
+            console.warn(`[Yealink SIP] Concurrent call blocked for student ${student.registration_no} (${student.student_name}): call already in progress`);
+            const tag = Math.floor(Math.random() * 1000000);
+            const busyResp =
+              `SIP/2.0 486 Busy Here\r\n` +
+              `Via: ${headers['via']}\r\n` +
+              `From: ${headers['from']}\r\n` +
+              `To: ${headers['to']};tag=${tag}\r\n` +
+              `Call-ID: ${headers['call-id']}\r\n` +
+              `CSeq: ${headers['cseq']}\r\n` +
+              `Content-Length: 0\r\n\r\n`;
+            serverSocket.send(Buffer.from(busyResp), rinfo.port, rinfo.address);
+            return;
+          }
           // Check schedule & weekly quota
           const check = await checkStudentCallingSchedule(student.id, student.registration_no);
           if (!check.allowed) {
             console.warn(`[Yealink SIP] Call blocked for student ${student.registration_no} (${student.student_name}): ${check.message}`);
+            const blockedAudio = check.next_allowed_text
+              ? await getNotAllowedAudio(`Call not allowed. ${check.next_allowed_text}`)
+              : notAllowedAudioBuffer;
+            if (blockedAudio && blockedAudio.length > 0) {
+              const ylMedia = extractAudioPortAndIp(sdpBody, rinfo.address);
+              const toTag = Math.floor(Math.random() * 1000000);
+              const rtpSock = dgram.createSocket('udp4');
+              rtpSock.bind(0, () => {
+                const localPort = rtpSock.address().port;
+                const localIp = getLocalIp();
+                const sdp =
+                  `v=0\r\n` +
+                  `o=- 2002 2002 IN IP4 ${localIp}\r\n` +
+                  `s=Al-Ameen-Not-Allowed\r\n` +
+                  `c=IN IP4 ${localIp}\r\n` +
+                  `t=0 0\r\n` +
+                  `m=audio ${localPort} RTP/AVP 8\r\n` +
+                  `a=rtpmap:8 PCMA/8000\r\n` +
+                  `a=sendonly\r\n`;
+                const okResp =
+                  `SIP/2.0 200 OK\r\n` +
+                  `Via: ${headers['via']}\r\n` +
+                  `From: ${headers['from']}\r\n` +
+                  `To: ${headers['to']};tag=${toTag}\r\n` +
+                  `Call-ID: ${headers['call-id']}\r\n` +
+                  `CSeq: ${headers['cseq']}\r\n` +
+                  `Contact: <sip:${dialedNumber}@${localIp}:${SIP_PORT}>\r\n` +
+                  `Content-Type: application/sdp\r\n` +
+                  `Content-Length: ${Buffer.byteLength(sdp)}\r\n\r\n` +
+                  sdp;
+                serverSocket.send(Buffer.from(okResp), rinfo.port, rinfo.address);
+
+                let offset = 0;
+                let seq = Math.floor(Math.random() * 5000);
+                let ts = Math.floor(Math.random() * 100000);
+                const ssrc = Math.floor(Math.random() * 10000000);
+                const timer = setInterval(() => {
+                  if (offset >= blockedAudio.length) {
+                    clearInterval(timer);
+                    setTimeout(() => {
+                      const bye =
+                        `BYE sip:${callerUser}@${rinfo.address}:${rinfo.port} SIP/2.0\r\n` +
+                        `Via: SIP/2.0/UDP ${localIp}:${SIP_PORT};branch=z9hG4bK${Math.floor(Math.random() * 1000000)}\r\n` +
+                        `From: ${headers['to']};tag=${toTag}\r\n` +
+                        `To: ${headers['from']}\r\n` +
+                        `Call-ID: ${headers['call-id']}\r\n` +
+                        `CSeq: 2 BYE\r\n` +
+                        `Content-Length: 0\r\n\r\n`;
+                      serverSocket.send(Buffer.from(bye), rinfo.port, rinfo.address);
+                      try { rtpSock.close(); } catch {}
+                    }, 300);
+                    return;
+                  }
+                  const end = Math.min(offset + 160, blockedAudio.length);
+                  const chunk = blockedAudio.subarray(offset, end);
+                  offset = end;
+                  const pkt = Buffer.alloc(12 + chunk.length);
+                  pkt[0] = 0x80;
+                  pkt[1] = 8;
+                  pkt.writeUInt16BE(seq++ & 0xFFFF, 2);
+                  pkt.writeUInt32BE(ts >>> 0, 4);
+                  ts += 160;
+                  pkt.writeUInt32BE(ssrc >>> 0, 8);
+                  chunk.copy(pkt, 12);
+                  rtpSock.send(pkt, ylMedia.port, ylMedia.ip);
+                }, 20);
+              });
+              return;
+            }
             const tag = Math.floor(Math.random() * 1000000);
             const forbidden = 
               `SIP/2.0 403 Forbidden\r\n` +
@@ -1130,6 +1375,7 @@ function startSipBridge() {
               relation: 'Pending Selection',
               optionKey: null,
               options: options,
+              isEmergency: Boolean(check.is_emergency),
               timeLimitSeconds: timeLimitSeconds,
               dtmfPayloadType: yealinkDtmfPt,
               sdpBody: sdpBody,
@@ -1143,8 +1389,10 @@ function startSipBridge() {
               ylRtpRemoteIp: ylMedia.ip
             };
 
+            session.callerUser = callerUser;
             activeSessions.set(headers['call-id'], session);
             activeSessions.set(gwCallId, session);
+            await reserveStudentCallSlot(session);
 
             // Bind local Yealink RTP socket
             session.ylRtpSocket = dgram.createSocket('udp4');
@@ -1170,19 +1418,9 @@ function startSipBridge() {
                     }
                   }
 
-                  // 2. Check In-band Audio DTMF (G.711 PCMA pt=8 or PCMU pt=0)
-                  if ((pt === 8 || pt === 0) && msg.length >= 172) {
-                    const audioPayload = msg.subarray(12, 172);
-                    const detected = detectDtmfAudio(audioPayload, pt === 0 ? 'mulaw' : 'alaw');
-                    if (detected) {
-                      console.log(`[Yealink SIP] In-band Audio DTMF detected! Key: [${detected}]`);
-                      if (['1', '2', '3', '4', '5'].includes(detected)) {
-                        triggerIvrChoice(session, parseInt(detected, 10));
-                        return;
-                      }
-                    }
-                  }
+                  // In-band audio DTMF disabled to prevent background noise/voice from false-triggering options during IVR
                 } else if (session.state === 'BRIDGED') {
+                  detectStudentAudio(session, msg);
                   pushAudioFrame(session, 'yl', msg);
                   if (session.gwRtpSocket && session.gwRtpRemotePort) {
                     session.gwRtpSocket.send(msg, session.gwRtpRemotePort, session.gwRtpRemoteIp);
@@ -1323,6 +1561,7 @@ function startSipBridge() {
         className: student ? student.class_name : null,
         relation: chosenRelation,
         optionKey: selectedOptionKey,
+        isEmergency: Boolean(check?.is_emergency),
         timeLimitSeconds: timeLimitSeconds,
         sdpBody: sdpBody,
         authRetried: false,
@@ -1331,14 +1570,17 @@ function startSipBridge() {
         timer: null
       };
 
+      session.callerUser = callerUser;
       activeSessions.set(headers['call-id'], session);
       activeSessions.set(gwCallId, session);
+      await reserveStudentCallSlot(session);
 
       // Send INVITE to VG204O gateway on port 30004 with 0-prefixed number
       console.log(`[Yealink SIP] Routing call to VG204O (${GATEWAY_IP}:${GATEWAY_PORT}) for mobile: ${dialDigitsForGw} (original: ${mobileToCall})`);
       
       const fromTag = Math.floor(Math.random() * 1000000);
-      const gwFromHeader = `<sip:8001@${localIp}>;tag=${fromTag}`;
+      const gwFromUser = callerUser && ALLOWED_BOOTH_EXTENSIONS.has(callerUser) && callerUser !== '8001' ? callerUser : '8001';
+      const gwFromHeader = `<sip:${gwFromUser}@${localIp}>;tag=${fromTag}`;
       session.gwFromHeader = gwFromHeader;
       session.gwPlaced = true;
 
@@ -1351,7 +1593,7 @@ function startSipBridge() {
           `To: <sip:${dialDigitsForGw}@${GATEWAY_IP}:${GATEWAY_PORT}>\r\n` +
           `Call-ID: ${gwCallId}\r\n` +
           `CSeq: 1 INVITE\r\n` +
-          `Contact: <sip:8001@${localIp}:${SIP_PORT}>\r\n` +
+          `Contact: <sip:${gwFromUser}@${localIp}:${SIP_PORT}>\r\n` +
           `User-Agent: Al-Ameen-SIP-Bridge\r\n` +
           `Content-Type: application/sdp\r\n` +
           `Content-Length: ${Buffer.byteLength(inviteSdp)}\r\n\r\n` +
@@ -1377,6 +1619,7 @@ function startSipBridge() {
           session.ylRtpSocket.on('message', (msg, remoteRinfo) => {
             session.ylRtpRemotePort = remoteRinfo.port;
             session.ylRtpRemoteIp = remoteRinfo.address;
+            detectStudentAudio(session, msg);
             pushAudioFrame(session, 'yl', msg);
             if (session.gwRtpSocket && session.gwRtpRemotePort) {
               session.gwRtpSocket.send(msg, session.gwRtpRemotePort, session.gwRtpRemoteIp);
@@ -1476,6 +1719,8 @@ async function endCallSession(session, reason = 'hangup') {
   if (!session) return;
   if (session.timer) clearTimeout(session.timer);
   if (session.answerFallbackTimer) clearTimeout(session.answerFallbackTimer);
+  if (session.dueAnswerTimer) clearTimeout(session.dueAnswerTimer);
+  if (session.duePlaybackInterval) clearInterval(session.duePlaybackInterval);
   if (session.ivrInterval) clearInterval(session.ivrInterval);
   if (session.ivrTimeout) clearTimeout(session.ivrTimeout);
 
@@ -1523,8 +1768,13 @@ async function endCallSession(session, reason = 'hangup') {
 }
 
 async function cleanupSession(session, reason) {
+  if (session.cleanedUp) return;
+  session.cleanedUp = true;
+
   if (session.timer) clearTimeout(session.timer);
   if (session.answerFallbackTimer) clearTimeout(session.answerFallbackTimer);
+  if (session.dueAnswerTimer) clearTimeout(session.dueAnswerTimer);
+  if (session.duePlaybackInterval) clearInterval(session.duePlaybackInterval);
   if (session.ivrInterval) clearInterval(session.ivrInterval);
   if (session.ivrTimeout) clearTimeout(session.ivrTimeout);
 
@@ -1540,45 +1790,290 @@ async function cleanupSession(session, reason) {
   activeSessions.delete(session.yealinkCallId);
   activeSessions.delete(session.gwCallId);
 
-  // Finalize call recording (if active) before saving log
-  const recordingUrl = await finalizeCallRecording(session);
-
-  // Save to database
-  const durationSec = session.answeredAt ? Math.round((Date.now() - session.answeredAt.getTime()) / 1000) : 0;
+  // Compute and persist duration immediately BEFORE Cloudinary upload so rapid redials cannot bypass quota
+  const actualDurationSec = session.answeredAt ? Math.round((Date.now() - session.answeredAt.getTime()) / 1000) : 0;
+  const durationSec = Math.min(actualDurationSec, session.timeLimitSeconds || actualDurationSec);
   const status = durationSec > 0 ? 'completed' : (reason === 'cancel' ? 'cancelled' : 'missed');
+  const notesText = `Ended via ${reason}${session.optionKey ? ` (Dial ${session.optionKey})` : ''}`;
 
   console.log(`[Yealink SIP] Call finished: ${session.dialedNumber} | Duration: ${durationSec}s | Status: ${status}`);
 
-  try {
-    await pool.query(
-      `INSERT INTO hostel_call_logs (
-         student_id, student_name, registration_no, class_name,
-         contact_person, phone_number, call_status,
-         call_duration_seconds, max_allowed_seconds,
-         sim_slot, gateway_type, recording_url, notes, started_at, ended_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())`,
-      [
-        session.studentId,
-        session.studentName,
-        session.regNo,
-        session.className,
-        session.relation || 'Guardian',
-        session.dialedNumber,
-        status,
+  if (session.isDueReminder) {
+    const recordingUrl = await finalizeCallRecording(session);
+    if (typeof session.resolveDueReminderCall === 'function') {
+      const busyDetected = Boolean(session.dueBusyDetected) || reason === 'busy_announcement';
+      const answered = !busyDetected && Boolean(session.answeredAt && durationSec > 0 && reason !== 'bye_too_early');
+      session.resolveDueReminderCall({
+        status: answered ? 'answered' : (String(reason).startsWith('failed_') ? 'failed' : 'no_answer'),
+        answered,
         durationSec,
-        session.timeLimitSeconds || 480,
-        'SIM 1 (Port 2)',
-        'VG204O + CCL FCT',
-        recordingUrl,
-        `Ended via ${reason}${session.optionKey ? ` (Dial ${session.optionKey})` : ''}`,
-        session.startedAt
-      ]
-    );
+        recordingUrl: recordingUrl || null,
+        reason: busyDetected ? 'busy_announcement' : reason
+      });
+    }
+    return;
+  }
+
+  try {
+    if (session.callLogId) {
+      await pool.query(
+        `UPDATE hostel_call_logs
+         SET contact_person = $1,
+             phone_number = $2,
+             call_status = $3,
+             call_duration_seconds = $4,
+             notes = $5,
+             ended_at = NOW()
+         WHERE id = $6`,
+        [
+          session.relation || 'Guardian',
+          session.dialedNumber,
+          status,
+          durationSec,
+          notesText,
+          session.callLogId
+        ]
+      );
+    }
+  } catch (err) {
+    console.error('[Yealink SIP] Failed to update call log:', err.message);
+  }
+
+  // Finalize call recording (if active) and attach URL
+  const recordingUrl = await finalizeCallRecording(session);
+
+  try {
+    if (session.callLogId) {
+      if (recordingUrl) {
+        await pool.query(
+          `UPDATE hostel_call_logs SET recording_url = $1 WHERE id = $2`,
+          [recordingUrl, session.callLogId]
+        );
+      }
+    } else {
+      await pool.query(
+        `INSERT INTO hostel_call_logs (
+           student_id, student_name, registration_no, class_name,
+           contact_person, phone_number, call_status,
+           call_duration_seconds, max_allowed_seconds, is_emergency_call,
+           sim_slot, gateway_type, recording_url, notes, started_at, ended_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())`,
+        [
+          session.studentId,
+          session.studentName,
+          session.regNo,
+          session.className,
+          session.relation || 'Guardian',
+          session.dialedNumber,
+          status,
+          durationSec,
+          session.timeLimitSeconds || 480,
+          Boolean(session.isEmergency),
+          'SIM 1 (Port 2)',
+          'VG204O + CCL FCT',
+          recordingUrl,
+          notesText,
+          session.startedAt
+        ]
+      );
+    }
   } catch (err) {
     console.error('[Yealink SIP] Failed to save call log:', err.message);
   }
 }
 
+function startDueReminderPlayback(session) {
+  if (!session || session.duePlaying || session.cleanedUp || !session.alawBuffer) return;
+  session.duePlaying = true;
+  session.waitingForAnswer = false;
+  session.answeredAt = new Date();
+  session.duePlaybackStartedAt = Date.now();
+  session.dueBusySpeechFrames = 0;
+  session.dueBusyDetected = false;
+  if (session.dueAnswerTimer) {
+    clearTimeout(session.dueAnswerTimer);
+    session.dueAnswerTimer = null;
+  }
+
+  console.log(`[DueReminder SIP] Answer detected for ${session.dialedNumber}! Starting voice playback & recording.`);
+  startCallRecording(session);
+
+  let offset = 0;
+  let seq = Math.floor(Math.random() * 50000);
+  let timestamp = Math.floor(Math.random() * 1000000);
+  const ssrc = Math.floor(Math.random() * 0xFFFFFFFF) >>> 0;
+  const startNs = process.hrtime.bigint();
+  let packetIndex = 0;
+  const FRAME_NS = 20000000n;
+
+  session.duePlaybackInterval = setInterval(() => {
+    if (session.cleanedUp || !session.gwRtpSocket || !session.gwRtpRemotePort) {
+      clearInterval(session.duePlaybackInterval);
+      return;
+    }
+
+    const nowNs = process.hrtime.bigint();
+    let sentThisTick = 0;
+    while (nowNs >= startNs + BigInt(packetIndex) * FRAME_NS && sentThisTick < 3) {
+      if (offset >= session.alawBuffer.length) {
+        clearInterval(session.duePlaybackInterval);
+        session.duePlaybackInterval = null;
+        console.log(`[DueReminder SIP] Voice playback finished for ${session.dialedNumber}. Hanging up automatically.`);
+        endCallSession(session, 'due_reminder_done');
+        return;
+      }
+
+      const chunk = Buffer.alloc(160, 0xD5);
+      const avail = Math.min(160, session.alawBuffer.length - offset);
+      session.alawBuffer.copy(chunk, 0, offset, offset + avail);
+      offset += 160;
+      packetIndex += 1;
+      sentThisTick += 1;
+
+      const rtp = Buffer.allocUnsafe(12 + 160);
+      rtp[0] = 0x80;
+      rtp[1] = 0x08;
+      rtp.writeUInt16BE(seq & 0xFFFF, 2);
+      rtp.writeUInt32BE(timestamp >>> 0, 4);
+      rtp.writeUInt32BE(ssrc, 8);
+      chunk.copy(rtp, 12);
+
+      seq = (seq + 1) & 0xFFFF;
+      timestamp = (timestamp + 160) >>> 0;
+
+      try {
+        session.gwRtpSocket.send(rtp, session.gwRtpRemotePort, session.gwRtpRemoteIp);
+        pushAudioFrame(session, 'yl', rtp);
+      } catch (_) {}
+    }
+  }, 5);
+}
+
+function detectDueReminderAnswer(session, msg) {
+  if (!session || !session.waitingForAnswer || session.duePlaying || session.cleanedUp) return;
+  if (!session.gwDialedAt || (Date.now() - session.gwDialedAt) < 4500) return;
+
+  const pcm = decodeRtpToPcm16(msg);
+  if (!pcm || pcm.length === 0) return;
+
+  let sumSq = 0;
+  for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+  const meanEnergy = sumSq / pcm.length;
+  const now = Date.now();
+
+  if (meanEnergy >= 4000) {
+    const e400 = goertzel(pcm, 400, 8000);
+    const e425 = goertzel(pcm, 425, 8000);
+    const ringEnergy = Math.max(e400, e425);
+    const ringRatio = (2 * ringEnergy) / (pcm.length * sumSq);
+
+    if (ringRatio > 0.35 && meanEnergy >= 8000) {
+      session.sawRingTone = true;
+      session.lastRingToneAt = now;
+      session.dueSpeechFrames = 0;
+      return;
+    }
+
+    session.dueSpeechFrames = (session.dueSpeechFrames || 0) + 1;
+    if (session.dueSpeechFrames >= 5) {
+      session.gwSpeechSeen = true;
+      startDueReminderPlayback(session);
+      return;
+    }
+  } else {
+    session.dueSpeechFrames = Math.max(0, (session.dueSpeechFrames || 0) - 0.5);
+  }
+
+  if (session.sawRingTone && session.lastRingToneAt && (now - session.lastRingToneAt) >= 4200) {
+    console.log(`[DueReminder SIP] Ringback stopped for 4.2s (silent pickup) on ${session.dialedNumber}. Playing message!`);
+    session.gwSpeechSeen = true;
+    startDueReminderPlayback(session);
+  }
+}
+
+function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father', alawBuffer }) {
+  return new Promise((resolve) => {
+    if (!serverSocket) {
+      return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'sip_bridge_inactive' });
+    }
+    const cleanDigits = String(mobile || '').replace(/\D/g, '');
+    if (cleanDigits.length < 10) {
+      return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'invalid_mobile' });
+    }
+    if (!alawBuffer || !alawBuffer.length) {
+      return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'empty_audio' });
+    }
+
+    const gwCallId = `due-${Date.now()}-${Math.floor(Math.random() * 100000)}@${getLocalIp()}`;
+    const session = {
+      yealinkCallId: `yl-${gwCallId}`,
+      gwCallId,
+      dialedNumber: cleanDigits,
+      studentId: null,
+      studentName: studentName || 'Student',
+      regNo: regNo || 'DUE',
+      className: '',
+      relation,
+      timeLimitSeconds: 90,
+      isDueReminder: true,
+      alawBuffer,
+      authRetried: false,
+      startedAt: new Date(),
+      answeredAt: null,
+      state: 'DIALING',
+      resolveDueReminderCall: resolve
+    };
+
+    activeSessions.set(gwCallId, session);
+
+    session.gwRtpSocket = dgram.createSocket('udp4');
+    session.gwRtpSocket.on('error', (err) => {
+      console.error('[DueReminder SIP] RTP socket error:', err.message);
+      endCallSession(session, 'failed_rtp');
+    });
+
+    session.gwRtpSocket.bind(0, () => {
+      session.gwLocalRtpPort = session.gwRtpSocket.address().port;
+      session.gwRtpSocket.on('message', (msg, rinfo) => {
+        session.gwRtpRemotePort = rinfo.port;
+        session.gwRtpRemoteIp = rinfo.address;
+        if (!session.duePlaying) {
+          detectDueReminderAnswer(session, msg);
+        } else if (
+          !session.dueBusyDetected &&
+          session.duePlaybackStartedAt &&
+          (Date.now() - session.duePlaybackStartedAt) <= 10000
+        ) {
+          const pcm = decodeRtpToPcm16(msg);
+          if (pcm && pcm.length > 0) {
+            let sumSq = 0;
+            for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+            const meanEnergy = sumSq / pcm.length;
+            if (meanEnergy >= 5000) {
+              session.dueBusySpeechFrames = (session.dueBusySpeechFrames || 0) + 1;
+              if (session.dueBusySpeechFrames >= 180) {
+                console.log(`[DueReminder SIP] Detected continuous operator announcement (busy/switched-off) on ${session.dialedNumber}. Ending so Mother can be called!`);
+                session.dueBusyDetected = true;
+                endCallSession(session, 'busy_announcement');
+                return;
+              }
+            } else {
+              session.dueBusySpeechFrames = Math.max(0, (session.dueBusySpeechFrames || 0) - 2);
+            }
+          }
+        }
+        if (session.recordingActive) {
+          pushAudioFrame(session, 'gw', msg);
+        }
+      });
+
+      sendInviteToGateway(session);
+    });
+  });
+}
+
 module.exports = {
-  startSipBridge
+  startSipBridge,
+  placeDueReminderCall,
+  isSipBridgeActive: () => Boolean(serverSocket)
 };

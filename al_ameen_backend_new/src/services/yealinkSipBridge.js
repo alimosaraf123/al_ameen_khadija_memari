@@ -847,6 +847,7 @@ function sendInviteToGateway(session) {
     `a=rtpmap:101 telephone-event/8000\r\n` +
     `a=fmtp:101 0-15\r\n` +
     `a=sendrecv\r\n`;
+  session.gwSdp = gwSdp;
 
   const gwInvite = 
     `INVITE sip:${dialDigitsForGw}@${GATEWAY_IP}:${GATEWAY_PORT} SIP/2.0\r\n` +
@@ -964,20 +965,21 @@ function startSipBridge() {
           serverSocket.send(Buffer.from(ack401), GATEWAY_PORT, GATEWAY_IP);
 
           const authHeader = computeDigestAuth('8001', '', 'INVITE', uri, headers['www-authenticate']);
+          const sdpToUse = session.gwSdp || session.sdpBody || '';
           
           const authInvite = 
             `INVITE ${uri} SIP/2.0\r\n` +
             `Via: SIP/2.0/UDP ${localIp}:${SIP_PORT};branch=z9hG4bK${Math.floor(Math.random() * 1000000)}\r\n` +
-            `From: <sip:8001@${localIp}>;tag=${Math.floor(Math.random() * 1000000)}\r\n` +
-            `To: <sip:${session.dialedNumber}@${GATEWAY_IP}:${GATEWAY_PORT}>\r\n` +
+            `From: ${session.gwFromHeader || `<sip:8001@${localIp}>;tag=${Math.floor(Math.random() * 1000000)}`}\r\n` +
+            `To: <sip:${session.gwDialedNumber || session.dialedNumber}@${GATEWAY_IP}:${GATEWAY_PORT}>\r\n` +
             `Call-ID: ${session.gwCallId}\r\n` +
             `CSeq: 2 INVITE\r\n` +
             `Authorization: ${authHeader}\r\n` +
             `Contact: <sip:8001@${localIp}:${SIP_PORT}>\r\n` +
             `User-Agent: Al-Ameen-SIP-Bridge\r\n` +
             `Content-Type: application/sdp\r\n` +
-            `Content-Length: ${Buffer.byteLength(session.sdpBody || '')}\r\n\r\n` +
-            (session.sdpBody || '');
+            `Content-Length: ${Buffer.byteLength(sdpToUse)}\r\n\r\n` +
+            sdpToUse;
 
           serverSocket.send(Buffer.from(authInvite), GATEWAY_PORT, GATEWAY_IP);
           return;
@@ -1007,6 +1009,37 @@ function startSipBridge() {
           serverSocket.send(Buffer.from(gwAckImmediate), GATEWAY_PORT, GATEWAY_IP);
         }
 
+        if (session.isDueReminder) {
+          if (sdpBody) {
+            const gwMedia = extractAudioPortAndIp(sdpBody, GATEWAY_IP);
+            session.gwRtpRemotePort = gwMedia.port;
+            session.gwRtpRemoteIp = gwMedia.ip;
+            session.state = 'BRIDGED';
+            console.log(`[DueReminder SIP] Gateway RTP media linked: ${session.gwRtpRemoteIp}:${session.gwRtpRemotePort}`);
+          }
+
+          if (statusCode === 200 && !session.gw200Received) {
+            session.gw200Received = true;
+            session.waitingForAnswer = true;
+            session.gwDialedAt = Date.now();
+            session.nonRingSpeechFrames = 0;
+            session.gwSpeechSeen = false;
+            console.log(`[DueReminder SIP] Gateway 200 OK received for ${session.dialedNumber}. Waiting for answer/speech...`);
+            session.dueAnswerTimer = setTimeout(() => {
+              if (!session.duePlaying && !session.cleanedUp) {
+                console.log(`[DueReminder SIP] No answer speech detected within 45s for ${session.dialedNumber}.`);
+                endCallSession(session, 'no_answer');
+              }
+            }, 45000);
+          }
+
+          if (statusCode >= 400 && (statusCode !== 401 || session.authRetried)) {
+            console.warn(`[DueReminder SIP] Gateway call failed with ${statusCode} for ${session.dialedNumber}.`);
+            endCallSession(session, 'failed_' + statusCode);
+          }
+          return;
+        }
+
         // In IVR mode, Yealink was pre-answered for the voice menu.
         // Link audio when Gateway sends 180/183/200, and start timer when parent answers
         if (session.isIvr) {
@@ -1022,7 +1055,7 @@ function startSipBridge() {
             beginWaitingForAnswer(session);
           }
 
-          if (statusCode >= 400 && statusCode !== 401) {
+          if (statusCode >= 400 && (statusCode !== 401 || session.authRetried)) {
             console.warn(`[Yealink SIP] Gateway call failed with ${statusCode}. Ending call.`);
             endCallSession(session, 'failed_' + statusCode);
           }
@@ -1738,6 +1771,8 @@ async function endCallSession(session, reason = 'hangup') {
   if (!session) return;
   if (session.timer) clearTimeout(session.timer);
   if (session.answerFallbackTimer) clearTimeout(session.answerFallbackTimer);
+  if (session.dueAnswerTimer) clearTimeout(session.dueAnswerTimer);
+  if (session.duePlaybackInterval) clearInterval(session.duePlaybackInterval);
   if (session.ivrInterval) clearInterval(session.ivrInterval);
   if (session.ivrTimeout) clearTimeout(session.ivrTimeout);
 
@@ -1790,6 +1825,8 @@ async function cleanupSession(session, reason) {
 
   if (session.timer) clearTimeout(session.timer);
   if (session.answerFallbackTimer) clearTimeout(session.answerFallbackTimer);
+  if (session.dueAnswerTimer) clearTimeout(session.dueAnswerTimer);
+  if (session.duePlaybackInterval) clearInterval(session.duePlaybackInterval);
   if (session.ivrInterval) clearInterval(session.ivrInterval);
   if (session.ivrTimeout) clearTimeout(session.ivrTimeout);
 
@@ -1812,6 +1849,22 @@ async function cleanupSession(session, reason) {
   const notesText = `Ended via ${reason}${session.optionKey ? ` (Dial ${session.optionKey})` : ''}`;
 
   console.log(`[Yealink SIP] Call finished: ${session.dialedNumber} | Duration: ${durationSec}s | Status: ${status}`);
+
+  if (session.isDueReminder) {
+    const recordingUrl = await finalizeCallRecording(session);
+    if (typeof session.resolveDueReminderCall === 'function') {
+      const busyDetected = Boolean(session.dueBusyDetected) || reason === 'busy_announcement';
+      const answered = !busyDetected && Boolean(session.answeredAt && durationSec > 0 && reason !== 'bye_too_early');
+      session.resolveDueReminderCall({
+        status: answered ? 'answered' : (String(reason).startsWith('failed_') ? 'failed' : 'no_answer'),
+        answered,
+        durationSec,
+        recordingUrl: recordingUrl || null,
+        reason: busyDetected ? 'busy_announcement' : reason
+      });
+    }
+    return;
+  }
 
   try {
     if (session.callLogId) {
@@ -1881,6 +1934,203 @@ async function cleanupSession(session, reason) {
   }
 }
 
+function startDueReminderPlayback(session) {
+  if (!session || session.duePlaying || session.cleanedUp || !session.alawBuffer) return;
+  session.duePlaying = true;
+  session.waitingForAnswer = false;
+  session.answeredAt = new Date();
+  session.duePlaybackStartedAt = Date.now();
+  session.dueBusySpeechFrames = 0;
+  session.dueBusyDetected = false;
+  if (session.dueAnswerTimer) {
+    clearTimeout(session.dueAnswerTimer);
+    session.dueAnswerTimer = null;
+  }
+
+  console.log(`[DueReminder SIP] Answer detected for ${session.dialedNumber}! Starting voice playback & recording.`);
+  startCallRecording(session);
+
+  let offset = 0;
+  let seq = Math.floor(Math.random() * 50000);
+  let timestamp = Math.floor(Math.random() * 1000000);
+  const ssrc = Math.floor(Math.random() * 0xFFFFFFFF) >>> 0;
+  const startNs = process.hrtime.bigint();
+  let packetIndex = 0;
+  const FRAME_NS = 20000000n; // Exact 20ms pacing (prevents Windows timer jitter/underrun)
+
+  session.duePlaybackInterval = setInterval(() => {
+    if (session.cleanedUp || !session.gwRtpSocket || !session.gwRtpRemotePort) {
+      clearInterval(session.duePlaybackInterval);
+      return;
+    }
+
+    const nowNs = process.hrtime.bigint();
+    let sentThisTick = 0;
+    while (nowNs >= startNs + BigInt(packetIndex) * FRAME_NS && sentThisTick < 3) {
+      if (offset >= session.alawBuffer.length) {
+        clearInterval(session.duePlaybackInterval);
+        session.duePlaybackInterval = null;
+        console.log(`[DueReminder SIP] Voice playback finished for ${session.dialedNumber}. Hanging up automatically.`);
+        endCallSession(session, 'due_reminder_done');
+        return;
+      }
+
+      const chunk = Buffer.alloc(160, 0xD5); // A-law silence fill
+      const avail = Math.min(160, session.alawBuffer.length - offset);
+      session.alawBuffer.copy(chunk, 0, offset, offset + avail);
+      offset += 160;
+      packetIndex += 1;
+      sentThisTick += 1;
+
+      const rtp = Buffer.allocUnsafe(12 + 160);
+      rtp[0] = 0x80; // V=2
+      rtp[1] = 0x08; // PT=8 (PCMA)
+      rtp.writeUInt16BE(seq & 0xFFFF, 2);
+      rtp.writeUInt32BE(timestamp >>> 0, 4);
+      rtp.writeUInt32BE(ssrc, 8);
+      chunk.copy(rtp, 12);
+
+      seq = (seq + 1) & 0xFFFF;
+      timestamp = (timestamp + 160) >>> 0;
+
+      try {
+        session.gwRtpSocket.send(rtp, session.gwRtpRemotePort, session.gwRtpRemoteIp);
+        pushAudioFrame(session, 'yl', rtp);
+      } catch (_) {}
+    }
+  }, 5);
+}
+
+function detectDueReminderAnswer(session, msg) {
+  if (!session || !session.waitingForAnswer || session.duePlaying || session.cleanedUp) return;
+  // Wait 4.5s after gateway 200 OK so FCT DTMF dialing & line clicks settle
+  if (!session.gwDialedAt || (Date.now() - session.gwDialedAt) < 4500) return;
+
+  const pcm = decodeRtpToPcm16(msg);
+  if (!pcm || pcm.length === 0) return;
+
+  let sumSq = 0;
+  for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+  const meanEnergy = sumSq / pcm.length;
+  const now = Date.now();
+
+  if (meanEnergy >= 4000) {
+    const e400 = goertzel(pcm, 400, 8000);
+    const e425 = goertzel(pcm, 425, 8000);
+    const ringEnergy = Math.max(e400, e425);
+    const ringRatio = (2 * ringEnergy) / (pcm.length * sumSq);
+
+    if (ringRatio > 0.35 && meanEnergy >= 8000) {
+      // Hearing 400/425Hz ringback tone
+      session.sawRingTone = true;
+      session.lastRingToneAt = now;
+      session.dueSpeechFrames = 0;
+      return;
+    }
+
+    // Non-ring audio (parent saying Hello / soft voice / breath)
+    session.dueSpeechFrames = (session.dueSpeechFrames || 0) + 1;
+    if (session.dueSpeechFrames >= 5) {
+      session.gwSpeechSeen = true;
+      startDueReminderPlayback(session);
+      return;
+    }
+  } else {
+    session.dueSpeechFrames = Math.max(0, (session.dueSpeechFrames || 0) - 0.5);
+  }
+
+  // Silent pickup: if ringback tone was heard, and stopped for >= 4.2s (normal ring gap is ~2s)
+  if (session.sawRingTone && session.lastRingToneAt && (now - session.lastRingToneAt) >= 4200) {
+    console.log(`[DueReminder SIP] Ringback stopped for 4.2s (silent pickup) on ${session.dialedNumber}. Playing message!`);
+    session.gwSpeechSeen = true;
+    startDueReminderPlayback(session);
+  }
+}
+
+function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father', alawBuffer }) {
+  return new Promise((resolve) => {
+    if (!serverSocket) {
+      return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'sip_bridge_inactive' });
+    }
+    const cleanDigits = String(mobile || '').replace(/\D/g, '');
+    if (cleanDigits.length < 10) {
+      return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'invalid_mobile' });
+    }
+    if (!alawBuffer || !alawBuffer.length) {
+      return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'empty_audio' });
+    }
+
+    const gwCallId = `due-${Date.now()}-${Math.floor(Math.random() * 100000)}@${getLocalIp()}`;
+    const session = {
+      yealinkCallId: `yl-${gwCallId}`,
+      gwCallId,
+      dialedNumber: cleanDigits,
+      studentId: null,
+      studentName: studentName || 'Student',
+      regNo: regNo || 'DUE',
+      className: '',
+      relation,
+      timeLimitSeconds: 90,
+      isDueReminder: true,
+      alawBuffer,
+      authRetried: false,
+      startedAt: new Date(),
+      answeredAt: null,
+      state: 'DIALING',
+      resolveDueReminderCall: resolve
+    };
+
+    activeSessions.set(gwCallId, session);
+
+    session.gwRtpSocket = dgram.createSocket('udp4');
+    session.gwRtpSocket.on('error', (err) => {
+      console.error('[DueReminder SIP] RTP socket error:', err.message);
+      endCallSession(session, 'failed_rtp');
+    });
+
+    session.gwRtpSocket.bind(0, () => {
+      session.gwLocalRtpPort = session.gwRtpSocket.address().port;
+      session.gwRtpSocket.on('message', (msg, rinfo) => {
+        session.gwRtpRemotePort = rinfo.port;
+        session.gwRtpRemoteIp = rinfo.address;
+        if (!session.duePlaying) {
+          detectDueReminderAnswer(session, msg);
+        } else if (
+          !session.dueBusyDetected &&
+          session.duePlaybackStartedAt &&
+          (Date.now() - session.duePlaybackStartedAt) <= 10000
+        ) {
+          // Detect operator busy / switched-off monologue (>= 3.6s continuous speech during first 10s of playback)
+          const pcm = decodeRtpToPcm16(msg);
+          if (pcm && pcm.length > 0) {
+            let sumSq = 0;
+            for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+            const meanEnergy = sumSq / pcm.length;
+            if (meanEnergy >= 5000) {
+              session.dueBusySpeechFrames = (session.dueBusySpeechFrames || 0) + 1;
+              if (session.dueBusySpeechFrames >= 180) {
+                console.log(`[DueReminder SIP] Detected continuous operator announcement (busy/switched-off) on ${session.dialedNumber}. Ending so Mother can be called!`);
+                session.dueBusyDetected = true;
+                endCallSession(session, 'busy_announcement');
+                return;
+              }
+            } else {
+              session.dueBusySpeechFrames = Math.max(0, (session.dueBusySpeechFrames || 0) - 2);
+            }
+          }
+        }
+        if (session.recordingActive) {
+          pushAudioFrame(session, 'gw', msg);
+        }
+      });
+
+      sendInviteToGateway(session);
+    });
+  });
+}
+
 module.exports = {
-  startSipBridge
+  startSipBridge,
+  placeDueReminderCall,
+  isSipBridgeActive: () => Boolean(serverSocket)
 };

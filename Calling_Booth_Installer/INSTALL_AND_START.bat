@@ -38,9 +38,16 @@ echo.
 
 :: 2. Copy server files to C:\AlAmeen_Calling_Server
 set "TARGET_DIR=C:\AlAmeen_Calling_Server"
-echo [1/5] Copying server files to %TARGET_DIR% ...
+echo [1/5] Stopping old server (if running) and copying files to %TARGET_DIR% ...
+schtasks /end /tn "AlAmeenCallingServer" >nul 2>&1
+taskkill /F /IM node.exe >nul 2>&1
+timeout /t 2 /nobreak >nul
 if not exist "%TARGET_DIR%" mkdir "%TARGET_DIR%"
-robocopy "%~dp0server" "%TARGET_DIR%" /E /NFL /NDL /NJH /NJS /nc /ns /np
+if exist "%TARGET_DIR%\.env" (
+    robocopy "%~dp0server" "%TARGET_DIR%" /E /XF .env /R:2 /W:2 /NFL /NDL /NJH /NJS /nc /ns /np
+) else (
+    robocopy "%~dp0server" "%TARGET_DIR%" /E /R:2 /W:2 /NFL /NDL /NJH /NJS /nc /ns /np
+)
 if not exist "%TARGET_DIR%\server.js" (
     echo [ERROR] server.js not found in %~dp0server !
     pause
@@ -51,7 +58,23 @@ echo.
 
 :: 3. Install dependencies if node_modules or @breezystack/lamejs missing
 cd /d "%TARGET_DIR%"
-if not exist "%TARGET_DIR%\node_modules\@breezystack\lamejs" (
+if not exist "%TARGET_DIR%\node_modules\axios" (
+    echo [2/5] Installing/updating Node.js packages ^(internet needed^)...
+    call npm install --omit=dev
+    if %errorLevel% neq 0 (
+        echo [ERROR] npm install failed! Check internet connection and try again.
+        pause
+        exit /b 1
+    )
+) else if not exist "%TARGET_DIR%\node_modules\mpg123-decoder" (
+    echo [2/5] Installing/updating Node.js packages ^(internet needed^)...
+    call npm install --omit=dev
+    if %errorLevel% neq 0 (
+        echo [ERROR] npm install failed! Check internet connection and try again.
+        pause
+        exit /b 1
+    )
+) else if not exist "%TARGET_DIR%\node_modules\@breezystack\lamejs" (
     echo [2/5] Installing/updating Node.js packages ^(internet needed^)...
     call npm install --omit=dev
     if %errorLevel% neq 0 (

@@ -1,5 +1,46 @@
 const express=require('express');const pool=require('../db');const {auth,allow}=require('../middleware/auth');const asyncHandler=require('../utils/asyncHandler');const router=express.Router();
+const dueReminderService=require('../services/dueReminderService');
 const schemaReady=pool.query('ALTER TABLE student_dues ADD COLUMN IF NOT EXISTS session_name VARCHAR(20)');
+
+router.get('/reminder/status',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const data=await dueReminderService.getReminderStatusPayload();
+  res.json({success:true,...data});
+}));
+
+router.put('/reminder/settings',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const hasEnabled=typeof req.body?.is_enabled==='boolean';
+  const hasClasses=Array.isArray(req.body?.active_classes);
+  const hasForceRun=typeof req.body?.force_run_now==='boolean';
+  const settings=await dueReminderService.setSettings({
+    isEnabled:hasEnabled?req.body.is_enabled:undefined,
+    activeClasses:hasClasses?req.body.active_classes:undefined,
+    forceRunNow:hasForceRun?req.body.force_run_now:undefined,
+    updatedBy:req.user?.username||req.user?.name||String(req.user?.userId||'admin')
+  });
+  res.json({success:true,settings});
+}));
+
+router.post('/reminder/sync',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const result=await dueReminderService.syncEligibleDueStudents();
+  res.json({success:true,...result});
+}));
+
+router.post('/reminder/calls/:id/retry',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const updated=await dueReminderService.resetCallForRetry(req.params.id);
+  res.json({success:true,call:updated});
+}));
+
+router.post('/reminder/test-call',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const {mobile,reg_no,student_name,due_months}=req.body||{};
+  const queued=await dueReminderService.queueTestCall({
+    mobile,
+    regNo:reg_no,
+    studentName:student_name,
+    dueMonths:due_months,
+    updatedBy:req.user?.username||req.user?.name||'admin'
+  });
+  res.json({success:true,queued});
+}));
 router.get('/student/:id',auth,asyncHandler(async(req,res)=>{await schemaReady;const r=await pool.query(`SELECT * FROM student_dues WHERE student_id=$1 ORDER BY created_at DESC`,[req.params.id]);res.json({success:true,dues:r.rows});}));
 router.get('/student/:id/summary',auth,allow('super_admin','admin'),asyncHandler(async(req,res)=>{
   await schemaReady;

@@ -207,13 +207,201 @@ export default function DueFeesScreen() {
   const [portalPassword, setPortalPassword] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
 
+  // Auto Due Reminder Voice Call State
+  const [reminderData, setReminderData] = useState<any>(null);
+  const [togglingReminder, setTogglingReminder] = useState(false);
+  const [syncingReminder, setSyncingReminder] = useState(false);
+  const [sendingTestCall, setSendingTestCall] = useState(false);
+  const [testMobileInput, setTestMobileInput] = useState('');
+  const [showReminderLogs, setShowReminderLogs] = useState(false);
+  const [savingClasses, setSavingClasses] = useState(false);
+  const [reminderClassFilter, setReminderClassFilter] = useState<string>('ALL');
+  const [togglingForceRun, setTogglingForceRun] = useState(false);
+
+  const handleRetryReminderCall = async (callId: number) => {
+    try {
+      const res = await api(`/api/dues/reminder/calls/${callId}/retry`, { method: 'POST' });
+      if (res?.success) {
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Retry Failed', err?.message || 'Could not re-queue call');
+    }
+  };
+
+  const handleToggleForceRun = async () => {
+    const isRunning = Boolean(reminderData?.settings?.force_run_now);
+    const activeList: string[] = Array.isArray(reminderData?.settings?.active_classes)
+      ? reminderData.settings.active_classes
+      : [];
+    const targetLabel = activeList.length === 0 ? 'All Classes' : activeList.join(', ');
+
+    if (!isRunning && Platform.OS === 'web' && typeof window !== 'undefined') {
+      const ok = window.confirm(
+        `এখনই ম্যানুয়ালি কল শুরু করবেন?\n\nSelected Classes: ${targetLabel}\n\nCalling Booth পিসি (192.168.0.192) ১০ সেকেন্ডের মধ্যে একের পর এক কল করা শুরু করবে।`
+      );
+      if (!ok) return;
+    }
+
+    try {
+      setTogglingForceRun(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ force_run_now: !isRunning }),
+      });
+      if (res?.success) {
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to toggle manual Run Now');
+    } finally {
+      setTogglingForceRun(false);
+    }
+  };
+
+  const handleToggleReminderClass = async (className: string) => {
+    const current: string[] = Array.isArray(reminderData?.settings?.active_classes)
+      ? reminderData.settings.active_classes
+      : [];
+    let next: string[];
+    if (current.length === 0) {
+      // Currently "All Classes" -> clicking one selects just that class for today
+      next = [className];
+    } else if (current.includes(className)) {
+      next = current.filter((c) => c !== className);
+    } else {
+      next = [...current, className];
+    }
+    try {
+      setSavingClasses(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ active_classes: next }),
+      });
+      if (res?.success) {
+        setReminderClassFilter(next.length > 0 ? 'SELECTED' : 'ALL');
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to update active classes');
+    } finally {
+      setSavingClasses(false);
+    }
+  };
+
+  const handleSelectAllReminderClasses = async () => {
+    try {
+      setSavingClasses(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ active_classes: [] }),
+      });
+      if (res?.success) {
+        setReminderClassFilter('ALL');
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to reset class filter');
+    } finally {
+      setSavingClasses(false);
+    }
+  };
+
+  const loadReminderStatus = async () => {
+    try {
+      const res = await api('/api/dues/reminder/status');
+      if (res?.success) setReminderData(res);
+    } catch {
+      // ignore background poll errors
+    }
+  };
+
+  const handleToggleReminder = async () => {
+    const nextVal = !Boolean(reminderData?.settings?.is_enabled);
+    try {
+      setTogglingReminder(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ is_enabled: nextVal }),
+      });
+      if (res?.success) {
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to update auto-call setting');
+    } finally {
+      setTogglingReminder(false);
+    }
+  };
+
+  const handleSyncReminder = async () => {
+    try {
+      setSyncingReminder(true);
+      const res = await api('/api/dues/reminder/sync', { method: 'POST' });
+      if (res?.success) {
+        Alert.alert(
+          'Synced Eligible Students',
+          `Active students with 2+ months due synced: ${res.synced} (Cycle: ${res.cycleMonth})`
+        );
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Sync Failed', err?.message || 'Could not sync due list');
+    } finally {
+      setSyncingReminder(false);
+    }
+  };
+
+  const handleTestReminderCall = async () => {
+    const clean = testMobileInput.trim();
+    if (!clean) {
+      Alert.alert('Input Required', 'Enter a 10-digit mobile number or Student Reg No for Test Call.');
+      return;
+    }
+    try {
+      setSendingTestCall(true);
+      const isTenDigits = /^\d{10}$/.test(clean.replace(/\D/g, '')) && clean.replace(/\D/g, '').length === 10;
+      const body = isTenDigits
+        ? { mobile: clean.replace(/\D/g, ''), reg_no: '37262', student_name: 'Kalema Khatun', due_months: 'October, November' }
+        : { reg_no: clean, due_months: 'October, November' };
+      const res = await api('/api/dues/reminder/test-call', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      if (res?.success) {
+        Alert.alert('Test Call Queued', 'Calling Booth PC will dial within a few seconds.');
+        setShowReminderLogs(true);
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Test Call Failed', err?.message || 'Could not queue test call');
+    } finally {
+      setSendingTestCall(false);
+    }
+  };
+
   useEffect(() => {
     void getUser<any>().then((u) => {
       if (u?.role === 'super_admin') setIsSuperAdmin(true);
       setShowHostelFeesTab(Boolean(u) && !isHostelFeesBlockedUser(u));
     });
     void loadDueList();
+    void loadReminderStatus();
   }, []);
+
+  useEffect(() => {
+    const shouldPoll = Boolean(
+      reminderData?.settings?.is_enabled ||
+      reminderData?.settings?.force_run_now ||
+      reminderData?.activeCall ||
+      showReminderLogs
+    );
+    if (!shouldPoll) return;
+    const t = setInterval(() => {
+      void loadReminderStatus();
+    }, 5000);
+    return () => clearInterval(t);
+  }, [reminderData?.settings?.is_enabled, reminderData?.settings?.force_run_now, Boolean(reminderData?.activeCall), showReminderLogs]);
 
   const loadDueList = async (targetToDate = toDate, targetClass = selectedClass, targetSession = selectedSession) => {
     try {
@@ -694,6 +882,301 @@ export default function DueFeesScreen() {
               ₹{formatCurrency(totals.totDue)}
             </Text>
           </View>
+        </View>
+
+        {/* Auto Due Reminder Voice Call Control */}
+        <View style={{ backgroundColor: '#ffffff', borderRadius: 12, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#cbd5e1' }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 240 }}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: '#0f172a' }}>
+                📞 Auto Due Reminder Voice Call (2+ Months Monthly Due)
+              </Text>
+              <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                20th–30th • 8 AM – 8 PM (Excl. Fri & Sat) • Active DB Students Only • Father → Mother → 2h Retry
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity
+                onPress={handleToggleReminder}
+                disabled={togglingReminder}
+                style={{
+                  backgroundColor: reminderData?.settings?.is_enabled ? '#16a34a' : '#dc2626',
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+                  {togglingReminder ? 'Saving...' : reminderData?.settings?.is_enabled ? '● AUTO CALL: ON' : '○ AUTO CALL: OFF'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleToggleForceRun}
+                disabled={togglingForceRun}
+                style={{
+                  backgroundColor: reminderData?.settings?.force_run_now ? '#ea580c' : '#15803d',
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+                  {togglingForceRun ? 'Updating...' : reminderData?.settings?.force_run_now ? '⏹ Stop Run Now' : '▶ Run Now'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleSyncReminder}
+                disabled={syncingReminder}
+                style={{ backgroundColor: '#0284c7', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                  {syncingReminder ? 'Syncing...' : '🔄 Sync 2+ Months'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => { setShowReminderLogs((v) => !v); void loadReminderStatus(); }}
+                style={{ backgroundColor: '#334155', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                  {showReminderLogs ? '▲ Hide Logs' : `📋 Call Logs (${reminderData?.logs?.length || 0})`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {reminderData?.activeCall && (
+            <View style={{ marginTop: 10, backgroundColor: '#fef2f2', borderColor: '#ef4444', borderWidth: 1, borderRadius: 8, padding: 10 }}>
+              <Text style={{ color: '#b91c1c', fontWeight: '800', fontSize: 13 }}>
+                🔴 LIVE CALL IN PROGRESS: {reminderData.activeCall.student_name} ({reminderData.activeCall.reg_no}) → {reminderData.activeCall.last_target || 'Dialing'} ({reminderData.activeCall.last_dialed_mobile || reminderData.activeCall.father_mobile || '...'})
+              </Text>
+            </View>
+          )}
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0369a1', backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                Pending: {reminderData?.summary?.pending || 0}
+              </Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803d', backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                Answered: {reminderData?.summary?.answered || 0}
+              </Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                Retry (2h): {reminderData?.summary?.retry_wait || 0}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: reminderData?.settings?.force_run_now ? '#ffffff' : reminderData?.window?.allowed ? '#15803d' : '#64748b',
+                  backgroundColor: reminderData?.settings?.force_run_now ? '#ea580c' : reminderData?.window?.allowed ? '#dcfce7' : '#f1f5f9',
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                }}
+              >
+                {reminderData?.settings?.force_run_now
+                  ? 'MANUAL RUN ACTIVE'
+                  : `Window: ${reminderData?.window?.allowed ? 'ACTIVE NOW' : 'WAITING (20-30th 8AM-8PM)'}`}
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TextInput
+                value={testMobileInput}
+                onChangeText={setTestMobileInput}
+                placeholder="Test Mobile / Reg No"
+                placeholderTextColor="#94a3b8"
+                style={{
+                  borderWidth: 1,
+                  borderColor: '#cbd5e1',
+                  borderRadius: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  fontSize: 12,
+                  minWidth: 160,
+                  color: '#0f172a',
+                  backgroundColor: '#f8fafc',
+                }}
+              />
+              <TouchableOpacity
+                onPress={handleTestReminderCall}
+                disabled={sendingTestCall}
+                style={{ backgroundColor: '#7c3aed', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 6 }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                  {sendingTestCall ? 'Queuing...' : '📞 Test Call'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Class-wise Calling Control */}
+          {Array.isArray(reminderData?.classSummary) && reminderData.classSummary.length > 0 && (
+            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
+                  🎯 Class-wise Active Control (যে ক্লাস সিলেক্ট করবেন শুধু সেগুলোতেই কল যাবে)
+                </Text>
+                <Text style={{ fontSize: 11, color: '#475569', fontWeight: '600' }}>
+                  {(reminderData?.settings?.active_classes || []).length === 0
+                    ? 'Active: All Classes'
+                    : `Active: ${(reminderData.settings.active_classes || []).join(', ')}`}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                <TouchableOpacity
+                  onPress={handleSelectAllReminderClasses}
+                  disabled={savingClasses}
+                  style={{
+                    backgroundColor: (reminderData?.settings?.active_classes || []).length === 0 ? '#0f172a' : '#f1f5f9',
+                    borderColor: (reminderData?.settings?.active_classes || []).length === 0 ? '#0f172a' : '#cbd5e1',
+                    borderWidth: 1,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: (reminderData?.settings?.active_classes || []).length === 0 ? '#ffffff' : '#334155' }}>
+                    🌐 All Classes
+                  </Text>
+                </TouchableOpacity>
+
+                {reminderData.classSummary.map((cs: any) => {
+                  const activeList: string[] = Array.isArray(reminderData?.settings?.active_classes)
+                    ? reminderData.settings.active_classes
+                    : [];
+                  const isExplicitlySelected = activeList.includes(cs.class_name);
+                  const isAllMode = activeList.length === 0;
+                  const isOn = isAllMode || isExplicitlySelected;
+                  const allDone = cs.total > 0 && cs.remaining === 0;
+                  return (
+                    <TouchableOpacity
+                      key={cs.class_name}
+                      onPress={() => handleToggleReminderClass(cs.class_name)}
+                      disabled={savingClasses}
+                      style={{
+                        backgroundColor: allDone ? '#f0fdf4' : isOn ? '#dcfce7' : '#f8fafc',
+                        borderColor: allDone ? '#86efac' : isOn ? '#16a34a' : '#cbd5e1',
+                        borderWidth: 1.5,
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: isOn ? '#14532d' : '#475569' }}>
+                        {isExplicitlySelected ? '☑ ' : isAllMode ? '● ' : '☐ '}{cs.class_name}
+                      </Text>
+                      <Text style={{ fontSize: 10, color: isOn ? '#166534' : '#64748b', fontWeight: '600' }}>
+                        ✓ {cs.answered}/{cs.total} • {cs.remaining > 0 ? `বাকি ${cs.remaining}` : 'Done'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {showReminderLogs && (
+            <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {['ALL', 'SELECTED', 'TEST', ...((reminderData?.classSummary || []).map((c: any) => c.class_name))].map((cls) => {
+                  const activeList: string[] = Array.isArray(reminderData?.settings?.active_classes)
+                    ? reminderData.settings.active_classes
+                    : [];
+                  if (cls === 'SELECTED' && activeList.length === 0) return null;
+                  return (
+                    <TouchableOpacity
+                      key={cls}
+                      onPress={() => setReminderClassFilter(cls)}
+                      style={{
+                        backgroundColor: reminderClassFilter === cls ? '#1e293b' : '#f1f5f9',
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: reminderClassFilter === cls ? '#ffffff' : '#334155' }}>
+                        {cls === 'ALL' ? 'All Logs' : cls === 'SELECTED' ? `Selected (${activeList.join(', ')})` : cls === 'TEST' ? 'Test Calls' : cls}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator>
+                <View style={{ minWidth: 820 }}>
+                  <View style={{ flexDirection: 'row', backgroundColor: '#f1f5f9', paddingVertical: 6, paddingHorizontal: 8, borderRadius: 6 }}>
+                    <Text style={{ width: 90, fontWeight: '800', fontSize: 11, color: '#334155' }}>Reg No</Text>
+                    <Text style={{ width: 150, fontWeight: '800', fontSize: 11, color: '#334155' }}>Student</Text>
+                    <Text style={{ width: 130, fontWeight: '800', fontSize: 11, color: '#334155' }}>Due Months</Text>
+                    <Text style={{ width: 120, fontWeight: '800', fontSize: 11, color: '#334155' }}>Target / Mobile</Text>
+                    <Text style={{ width: 95, fontWeight: '800', fontSize: 11, color: '#334155' }}>Status</Text>
+                    <Text style={{ width: 65, fontWeight: '800', fontSize: 11, color: '#334155' }}>Duration</Text>
+                    <Text style={{ width: 170, fontWeight: '800', fontSize: 11, color: '#334155' }}>Recording / Notes</Text>
+                  </View>
+                  {(() => {
+                    const activeList: string[] = Array.isArray(reminderData?.settings?.active_classes)
+                      ? reminderData.settings.active_classes
+                      : [];
+                    const filteredLogs = (reminderData?.logs || []).filter((item: any) => {
+                      if (reminderClassFilter === 'ALL') return true;
+                      if (reminderClassFilter === 'SELECTED') {
+                        if (activeList.length === 0) return true;
+                        return !item.is_test && activeList.includes(String(item.class_name || '').trim());
+                      }
+                      if (reminderClassFilter === 'TEST') return Boolean(item.is_test);
+                      return !item.is_test && String(item.class_name || '').trim() === reminderClassFilter;
+                    });
+                    if (filteredLogs.length === 0) {
+                      return <Text style={{ padding: 10, fontSize: 12, color: '#64748b' }}>No reminder calls logged for this filter yet.</Text>;
+                    }
+                    return filteredLogs.map((item: any) => {
+                      const recUrl = item.recording_url
+                        ? (String(item.recording_url).startsWith('http') ? item.recording_url : `${getApiBase()}${item.recording_url}`)
+                        : null;
+                      return (
+                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                          <Text style={{ width: 90, fontSize: 11, fontWeight: '700', color: '#0f172a' }}>{item.reg_no}{item.is_test ? ' (T)' : ''}</Text>
+                          <Text style={{ width: 150, fontSize: 11, color: '#1e293b' }} numberOfLines={1}>{item.student_name}</Text>
+                          <Text style={{ width: 130, fontSize: 11, color: '#475569' }} numberOfLines={1}>{item.due_months}</Text>
+                          <Text style={{ width: 120, fontSize: 11, color: '#334155' }} numberOfLines={1}>
+                            {item.last_target ? `${item.last_target}: ` : ''}{item.last_dialed_mobile || item.father_mobile || item.mother_mobile || '-'}
+                          </Text>
+                          <Text style={{ width: 95, fontSize: 11, fontWeight: '700', color: item.status === 'answered' ? '#15803d' : item.status === 'calling' ? '#dc2626' : '#b45309' }}>
+                            {item.status} ({item.attempt_count || 0})
+                          </Text>
+                          <Text style={{ width: 65, fontSize: 11, color: '#334155' }}>{item.duration_seconds || 0}s</Text>
+                          <View style={{ width: 170, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            {recUrl ? (
+                              <TouchableOpacity
+                                onPress={() => void Linking.openURL(recUrl)}
+                                style={{ backgroundColor: '#0f766e', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 }}
+                              >
+                                <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>▶ Recording</Text>
+                              </TouchableOpacity>
+                            ) : (
+                              <Text style={{ fontSize: 10, color: '#64748b', flexShrink: 1 }} numberOfLines={1}>{item.notes || '-'}</Text>
+                            )}
+                            {!item.is_test && item.status !== 'pending' && item.status !== 'calling' && (
+                              <TouchableOpacity
+                                onPress={() => void handleRetryReminderCall(item.id)}
+                                style={{ backgroundColor: '#d97706', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 }}
+                              >
+                                <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>↻ Retry</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                      );
+                    });
+                  })()}
+                </View>
+              </ScrollView>
+            </View>
+          )}
         </View>
 
         {/* Table Content Card */}

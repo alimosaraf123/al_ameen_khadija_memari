@@ -125,6 +125,11 @@ app.listen(PORT,'0.0.0.0',()=>{
     console.warn('Yealink SIP Bridge start notice:', err.message);
   }
   try {
+    require('./src/services/dueReminderService').startDueReminderWorker();
+  } catch (err) {
+    console.warn('Due reminder worker notice:', err.message);
+  }
+  try {
     require('./src/services/recordingCleanup').startRecordingCleanupScheduler();
   } catch (err) {
     console.warn('Recording cleanup scheduler notice:', err.message);
