@@ -144,7 +144,7 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
 function buildSdfReminderText({ regNo, studentName, sdfDueAmount }) {
   const cleanName = toTitleCase(studentName);
   const amount = Math.round(Number(sdfDueAmount || 0));
-  return `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা জমা করে দিন। ধন্যবাদ।`;
+  return `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা নগদ জমা করে দিন, অনলাইনে নয়। ধন্যবাদ।`;
 }
 
 let cachedHangupPrompts = null;
