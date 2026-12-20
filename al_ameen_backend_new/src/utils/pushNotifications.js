@@ -1,13 +1,46 @@
 const pool = require('../db');
 
+const EXPO_PUSH_BATCH_SIZE = 100;
+
 async function sendExpoPushMessages(messages) {
-  if (!messages.length) return;
-  const response = await fetch('https://exp.host/--/api/v2/push/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(messages),
-  });
-  if (!response.ok) throw new Error(`Expo push service returned ${response.status}`);
+  const validMessages = (messages || []).filter((m) => m && m.to && /^ExponentPushToken\[.+\]$/.test(String(m.to).trim()));
+  if (!validMessages.length) return;
+
+  for (let i = 0; i < validMessages.length; i += EXPO_PUSH_BATCH_SIZE) {
+    const chunk = validMessages.slice(i, i + EXPO_PUSH_BATCH_SIZE);
+    try {
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(chunk),
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        console.error(`[PUSH] Expo returned ${response.status}:`, text);
+        continue;
+      }
+      const payload = await response.json().catch(() => null);
+      const tickets = Array.isArray(payload?.data) ? payload.data : [];
+      const staleTokens = [];
+      tickets.forEach((ticket, idx) => {
+        if (ticket?.status === 'error') {
+          const token = chunk[idx]?.to;
+          console.warn('[PUSH] Ticket error:', ticket?.message, ticket?.details?.error || '', token);
+          if (ticket?.details?.error === 'DeviceNotRegistered' && token) {
+            staleTokens.push(token);
+          }
+        }
+      });
+      if (staleTokens.length) {
+        await pool.query(
+          'UPDATE push_tokens SET is_active = FALSE, updated_at = NOW() WHERE expo_push_token = ANY($1::text[])',
+          [staleTokens]
+        ).catch((err) => console.warn('[PUSH] Failed to deactivate stale tokens:', err.message));
+      }
+    } catch (err) {
+      console.error('[PUSH] Batch send failed:', err.message);
+    }
+  }
 }
 
 async function sendPushForNotice(noticeId) {
