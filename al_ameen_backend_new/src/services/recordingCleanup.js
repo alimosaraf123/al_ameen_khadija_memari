@@ -4,6 +4,7 @@ const pool = require('../db');
 const { deleteCloudinaryUrl } = require('../utils/cloudStorage');
 
 const RETENTION_DAYS = parseInt(process.env.RECORDING_RETENTION_DAYS || '90', 10);
+const DUE_REMINDER_RETENTION_DAYS = parseInt(process.env.DUE_REMINDER_RETENTION_DAYS || '30', 10);
 const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // Run once every 24 hours
 
 async function cleanupExpiredCallRecordings() {
@@ -60,6 +61,43 @@ async function cleanupExpiredCallRecordings() {
       }
     }
 
+    // Also clean up expired Due Reminder & SDF Due Reminder recordings (default 30 days)
+    try {
+      const { rows: dueRows } = await pool.query(
+        `SELECT id, recording_url, created_at
+         FROM due_reminder_calls
+         WHERE recording_url IS NOT NULL
+           AND recording_url <> ''
+           AND created_at < NOW() - ($1::int * INTERVAL '1 day')
+         ORDER BY created_at ASC
+         LIMIT 200`,
+        [DUE_REMINDER_RETENTION_DAYS]
+      );
+      for (const row of dueRows) {
+        const url = String(row.recording_url || '');
+        try {
+          if (url.includes('res.cloudinary.com')) {
+            const ok = await deleteCloudinaryUrl(url);
+            if (ok) deletedCloud++;
+          } else {
+            const m = url.match(/\/api\/calls\/recordings\/(\d{4}-\d{2}-\d{2})\/([a-zA-Z0-9_.-]+)$/);
+            if (m) {
+              const localFile = path.resolve(recordingsRoot, m[1], m[2]);
+              if (localFile.startsWith(recordingsRoot) && fs.existsSync(localFile)) {
+                fs.unlinkSync(localFile);
+                deletedLocal++;
+              }
+            }
+          }
+          await pool.query(`UPDATE due_reminder_calls SET recording_url = NULL WHERE id = $1`, [row.id]);
+        } catch (err) {
+          console.warn(`[Recording Cleanup] Failed for due_reminder_call #${row.id}:`, err.message);
+        }
+      }
+    } catch (dueErr) {
+      console.warn('[Recording Cleanup] Due reminder table check notice:', dueErr.message);
+    }
+
     if (deletedCloud > 0 || deletedLocal > 0) {
       console.log(
         `[Recording Cleanup] Pruned recordings older than ${RETENTION_DAYS} days (Cloud: ${deletedCloud}, Local: ${deletedLocal}).`
@@ -77,7 +115,7 @@ function startRecordingCleanupScheduler() {
   setInterval(() => {
     cleanupExpiredCallRecordings();
   }, CLEANUP_INTERVAL_MS);
-  console.log(`[Recording Cleanup] Auto-delete scheduled for recordings older than ${RETENTION_DAYS} days.`);
+  console.log(`[Recording Cleanup] Auto-delete scheduled (call_logs: ${RETENTION_DAYS} days, due_reminder_calls: ${DUE_REMINDER_RETENTION_DAYS} days).`);
 }
 
 module.exports = {
