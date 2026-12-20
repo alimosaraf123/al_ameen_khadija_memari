@@ -837,18 +837,26 @@ async function executeSingleCall(row) {
 }
 
 async function runDueReminderTick() {
-  if (process.env.RENDER === 'true' || process.env.DISABLE_DUE_REMINDER_WORKER === 'true') return;
-  if (isCallInProgress || !isSipBridgeActive()) return;
+  const ACTIVE_POLL_MS = 10 * 1000;
+  const IDLE_POLL_MS = 10 * 60 * 1000;
+  const NIGHT_POLL_MS = 15 * 60 * 1000;
+  if (process.env.RENDER === 'true' || process.env.DISABLE_DUE_REMINDER_WORKER === 'true') return IDLE_POLL_MS;
+  if (isCallInProgress || !isSipBridgeActive()) return ACTIVE_POLL_MS;
+
+  // Outside 8:00 AM – 8:00 PM IST, skip DB query completely so Neon stays asleep
+  const istNow = getIstParts();
+  if (istNow.hour < 8 || istNow.hour >= 20) return NIGHT_POLL_MS;
+
   try {
     await ensureDueReminderTables();
 
-    // 1. Always process any queued test call first (works anytime for verification)
+    // 1. Always process any queued test call first (works anytime during 8AM-8PM)
     const { rows: testRows } = await pool.query(
       `SELECT * FROM due_reminder_calls WHERE status = 'test_pending' ORDER BY id ASC LIMIT 1`
     );
     if (testRows[0]) {
       await executeSingleCall(testRows[0]);
-      return;
+      return ACTIVE_POLL_MS;
     }
 
     // 2. Check global ON/OFF toggles + schedule windows OR manual Run Now overrides
@@ -894,7 +902,7 @@ async function runDueReminderTick() {
 
       if (nextRows[0]) {
         await executeSingleCall(nextRows[0]);
-        return;
+        return ACTIVE_POLL_MS;
       } else if (monthlyManual) {
         await setSettings({ forceRunNow: false, updatedBy: 'auto_complete' });
         console.log('[DueReminder] Monthly Manual Run Now completed; auto-stopped.');
@@ -935,14 +943,17 @@ async function runDueReminderTick() {
 
       if (nextSdfRows[0]) {
         await executeSingleCall(nextSdfRows[0]);
-        return;
+        return ACTIVE_POLL_MS;
       } else if (sdfManual) {
         await setSettings({ sdfForceRunNow: false, updatedBy: 'auto_complete_sdf' });
         console.log('[DueReminder] SDF Manual Run Now completed; auto-stopped.');
       }
     }
+
+    return (monthlyActive || sdfActive) ? ACTIVE_POLL_MS : IDLE_POLL_MS;
   } catch (err) {
     console.error('[DueReminder] Worker tick error:', err.message);
+    return IDLE_POLL_MS;
   }
 }
 
@@ -952,10 +963,17 @@ function startDueReminderWorker() {
     return;
   }
   if (workerTimer) return;
-  console.log('[DueReminder] Worker initialized (checks every 10s when SIP bridge is active).');
-  workerTimer = setInterval(() => {
-    runDueReminderTick().catch(() => {});
-  }, 10000);
+  console.log('[DueReminder] Smart worker initialized (10s when active, 10m when idle, paused 8PM-8AM IST to save Neon compute).');
+  const scheduleNext = (delayMs) => {
+    workerTimer = setTimeout(async () => {
+      let nextDelay = 10 * 60 * 1000;
+      try {
+        nextDelay = (await runDueReminderTick()) || nextDelay;
+      } catch (_) {}
+      scheduleNext(nextDelay);
+    }, delayMs);
+  };
+  scheduleNext(10000);
 }
 
 async function getReminderStatusPayload() {
