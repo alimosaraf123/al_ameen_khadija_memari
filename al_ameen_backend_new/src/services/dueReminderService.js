@@ -837,7 +837,7 @@ async function executeSingleCall(row) {
 }
 
 async function runDueReminderTick() {
-  if (process.env.DISABLE_DUE_REMINDER_WORKER === 'true') return;
+  if (process.env.RENDER === 'true' || process.env.DISABLE_DUE_REMINDER_WORKER === 'true') return;
   if (isCallInProgress || !isSipBridgeActive()) return;
   try {
     await ensureDueReminderTables();
@@ -947,8 +947,8 @@ async function runDueReminderTick() {
 }
 
 function startDueReminderWorker() {
-  if (process.env.DISABLE_DUE_REMINDER_WORKER === 'true') {
-    console.log('[DueReminder] Worker disabled on this host (API-only mode).');
+  if (process.env.RENDER === 'true' || process.env.DISABLE_DUE_REMINDER_WORKER === 'true') {
+    console.log('[DueReminder] Worker disabled on this host (cloud/API-only mode).');
     return;
   }
   if (workerTimer) return;
