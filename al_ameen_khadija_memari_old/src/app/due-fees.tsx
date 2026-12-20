@@ -1348,13 +1348,13 @@ export default function DueFeesScreen() {
         </View>
 
         {/* Auto SDF Due Reminder Voice Call Control (Min ₹100 • Every Thursday) */}
-        <View style={{ backgroundColor: '#fffbeb', borderRadius: 12, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#fcd34d' }}>
+        <View style={{ backgroundColor: '#f0fdf4', borderRadius: 12, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#86efac' }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 240 }}>
-              <Text style={{ fontSize: 15, fontWeight: '800', color: '#78350f' }}>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: '#14532d' }}>
                 💰 Auto SDF Due Reminder Voice Call (Minimum ₹100 • Every Thursday)
               </Text>
-              <Text style={{ fontSize: 12, color: '#92400e', marginTop: 2 }}>
+              <Text style={{ fontSize: 13, color: '#166534', marginTop: 2 }}>
                 প্রতি বৃহস্পতিবার • 8 AM – 8 PM • Active DB Students (SDF Due ≥ ₹100) • শুধু SDF Due বলবে
               </Text>
             </View>
@@ -1370,7 +1370,7 @@ export default function DueFeesScreen() {
                   borderRadius: 8,
                 }}
               >
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
                   {togglingSdf ? 'Saving...' : reminderData?.settings?.sdf_enabled ? '● SDF AUTO: ON' : '○ SDF AUTO: OFF'}
                 </Text>
               </TouchableOpacity>
@@ -1385,7 +1385,7 @@ export default function DueFeesScreen() {
                   borderRadius: 8,
                 }}
               >
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
                   {togglingSdfForceRun ? 'Updating...' : reminderData?.settings?.sdf_force_run_now ? '⏹ Stop SDF Run' : '▶ Run Now'}
                 </Text>
               </TouchableOpacity>
@@ -1393,9 +1393,9 @@ export default function DueFeesScreen() {
               <TouchableOpacity
                 onPress={handleSyncSdf}
                 disabled={syncingSdf}
-                style={{ backgroundColor: '#b45309', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+                style={{ backgroundColor: '#15803d', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
               >
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>
                   {syncingSdf ? 'Syncing...' : '🔄 Sync SDF (≥₹100)'}
                 </Text>
               </TouchableOpacity>
@@ -1404,7 +1404,7 @@ export default function DueFeesScreen() {
                 onPress={() => { setShowSdfLogs((v) => !v); void loadReminderStatus(); }}
                 style={{ backgroundColor: '#334155', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
               >
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>
                   {showSdfLogs ? '▲ Hide Logs' : `📋 SDF Logs (${reminderData?.sdfLogs?.length || 0})`}
                 </Text>
               </TouchableOpacity>
@@ -1413,18 +1413,18 @@ export default function DueFeesScreen() {
 
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 10 }}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0369a1', backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#0369a1', backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
                 Pending: {reminderData?.sdfSummary?.pending || 0}
               </Text>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803d', backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#15803d', backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
                 Confirmed: {reminderData?.sdfSummary?.answered || 0}
               </Text>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#15803d', backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
                 Retry: {reminderData?.sdfSummary?.retry_wait || 0}
               </Text>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: '700',
                   color: reminderData?.settings?.sdf_force_run_now ? '#ffffff' : reminderData?.sdfWindow?.allowed ? '#15803d' : '#64748b',
                   backgroundColor: reminderData?.settings?.sdf_force_run_now ? '#ea580c' : reminderData?.sdfWindow?.allowed ? '#dcfce7' : '#f1f5f9',
@@ -1447,11 +1447,11 @@ export default function DueFeesScreen() {
                 placeholderTextColor="#94a3b8"
                 style={{
                   borderWidth: 1,
-                  borderColor: '#fcd34d',
+                  borderColor: '#86efac',
                   borderRadius: 6,
                   paddingHorizontal: 10,
                   paddingVertical: 5,
-                  fontSize: 12,
+                  fontSize: 13,
                   minWidth: 165,
                   color: '#0f172a',
                   backgroundColor: '#ffffff',
@@ -1462,7 +1462,7 @@ export default function DueFeesScreen() {
                 disabled={sendingSdfTest}
                 style={{ backgroundColor: '#9333ea', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 6 }}
               >
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>
                   {sendingSdfTest ? 'Queuing...' : '📞 Test SDF'}
                 </Text>
               </TouchableOpacity>
@@ -1470,12 +1470,12 @@ export default function DueFeesScreen() {
           </View>
 
           {Array.isArray(reminderData?.sdfClassSummary) && reminderData.sdfClassSummary.length > 0 && (
-            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#fde68a' }}>
+            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#bbf7d0' }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 6 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#78350f' }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#14532d' }}>
                   🎯 SDF Class-wise Active Control
                 </Text>
-                <Text style={{ fontSize: 11, color: '#92400e', fontWeight: '600' }}>
+                <Text style={{ fontSize: 12.5, color: '#166534', fontWeight: '600' }}>
                   {(reminderData?.settings?.sdf_active_classes || []).length === 0
                     ? 'Active: All Classes'
                     : `Active: ${(reminderData.settings.sdf_active_classes || []).join(', ')}`}
@@ -1486,15 +1486,15 @@ export default function DueFeesScreen() {
                   onPress={handleSelectAllSdfClasses}
                   disabled={savingSdfClasses}
                   style={{
-                    backgroundColor: (reminderData?.settings?.sdf_active_classes || []).length === 0 ? '#78350f' : '#ffffff',
-                    borderColor: '#d97706',
+                    backgroundColor: (reminderData?.settings?.sdf_active_classes || []).length === 0 ? '#14532d' : '#ffffff',
+                    borderColor: '#16a34a',
                     borderWidth: 1,
                     borderRadius: 8,
                     paddingHorizontal: 10,
                     paddingVertical: 6,
                   }}
                 >
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: (reminderData?.settings?.sdf_active_classes || []).length === 0 ? '#ffffff' : '#78350f' }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: (reminderData?.settings?.sdf_active_classes || []).length === 0 ? '#ffffff' : '#14532d' }}>
                     🌐 All Classes
                   </Text>
                 </TouchableOpacity>
@@ -1513,18 +1513,18 @@ export default function DueFeesScreen() {
                       onPress={() => handleToggleSdfClass(cs.class_name)}
                       disabled={savingSdfClasses}
                       style={{
-                        backgroundColor: allDone ? '#f0fdf4' : isOn ? '#fef08a' : '#ffffff',
-                        borderColor: allDone ? '#86efac' : isOn ? '#d97706' : '#cbd5e1',
+                        backgroundColor: allDone ? '#f0fdf4' : isOn ? '#bbf7d0' : '#ffffff',
+                        borderColor: allDone ? '#86efac' : isOn ? '#16a34a' : '#cbd5e1',
                         borderWidth: 1.5,
                         borderRadius: 8,
                         paddingHorizontal: 10,
                         paddingVertical: 5,
                       }}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: isOn ? '#78350f' : '#475569' }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '800', color: isOn ? '#14532d' : '#475569' }}>
                         {isSelected ? '☑ ' : isAll ? '● ' : '☐ '}{cs.class_name}
                       </Text>
-                      <Text style={{ fontSize: 10, color: isOn ? '#92400e' : '#64748b', fontWeight: '600' }}>
+                      <Text style={{ fontSize: 13, color: isOn ? '#166534' : '#64748b', fontWeight: '600' }}>
                         ✓ {cs.answered}/{cs.total} • {cs.remaining > 0 ? `বাকি ${cs.remaining}` : 'Done'}
                       </Text>
                     </TouchableOpacity>
@@ -1535,7 +1535,7 @@ export default function DueFeesScreen() {
           )}
 
           {showSdfLogs && (
-            <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#fde68a', paddingTop: 10 }}>
+            <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#bbf7d0', paddingTop: 10 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                 {['ALL', 'SELECTED', 'TEST', ...((reminderData?.sdfClassSummary || []).map((c: any) => c.class_name))].map((cls) => {
                   const activeList: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
@@ -1547,15 +1547,15 @@ export default function DueFeesScreen() {
                       key={cls}
                       onPress={() => setSdfClassFilter(cls)}
                       style={{
-                        backgroundColor: sdfClassFilter === cls ? '#78350f' : '#ffffff',
+                        backgroundColor: sdfClassFilter === cls ? '#14532d' : '#ffffff',
                         paddingHorizontal: 9,
                         paddingVertical: 4,
                         borderRadius: 6,
                         borderWidth: 1,
-                        borderColor: '#fcd34d',
+                        borderColor: '#86efac',
                       }}
                     >
-                      <Text style={{ fontSize: 10, fontWeight: '700', color: sdfClassFilter === cls ? '#ffffff' : '#78350f' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: sdfClassFilter === cls ? '#ffffff' : '#14532d' }}>
                         {cls === 'ALL' ? 'All SDF Logs' : cls === 'SELECTED' ? `Selected (${activeList.join(', ')})` : cls === 'TEST' ? 'Test Calls' : cls}
                       </Text>
                     </TouchableOpacity>
@@ -1564,16 +1564,16 @@ export default function DueFeesScreen() {
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator>
                 <View style={{ minWidth: 1015 }}>
-                  <View style={{ flexDirection: 'row', backgroundColor: '#fef3c7', paddingVertical: 6, paddingHorizontal: 8, borderRadius: 6 }}>
-                    <Text style={{ width: 46, fontWeight: '800', fontSize: 11, color: '#78350f' }}>SL No</Text>
-                    <Text style={{ width: 90, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Reg No</Text>
-                    <Text style={{ width: 150, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Student</Text>
-                    <Text style={{ width: 130, fontWeight: '800', fontSize: 11, color: '#78350f' }}>SDF Due</Text>
-                    <Text style={{ width: 120, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Target / Mobile</Text>
-                    <Text style={{ width: 95, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Status</Text>
-                    <Text style={{ width: 65, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Duration</Text>
-                    <Text style={{ width: 145, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Call Time</Text>
-                    <Text style={{ width: 170, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Recording / Notes</Text>
+                  <View style={{ flexDirection: 'row', backgroundColor: '#dcfce7', paddingVertical: 6, paddingHorizontal: 8, borderRadius: 6 }}>
+                    <Text style={{ width: 46, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>SL No</Text>
+                    <Text style={{ width: 90, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Reg No</Text>
+                    <Text style={{ width: 150, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Student</Text>
+                    <Text style={{ width: 130, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>SDF Due</Text>
+                    <Text style={{ width: 120, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Target / Mobile</Text>
+                    <Text style={{ width: 95, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Status</Text>
+                    <Text style={{ width: 65, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Duration</Text>
+                    <Text style={{ width: 145, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Call Time</Text>
+                    <Text style={{ width: 170, fontWeight: '800', fontSize: 12.5, color: '#14532d' }}>Recording / Notes</Text>
                   </View>
                   {(() => {
                     const activeList: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
@@ -1589,28 +1589,28 @@ export default function DueFeesScreen() {
                       return !item.is_test && String(item.class_name || '').trim() === sdfClassFilter;
                     });
                     if (filteredSdf.length === 0) {
-                      return <Text style={{ padding: 10, fontSize: 12, color: '#92400e' }}>No SDF reminder calls logged for this filter yet.</Text>;
+                      return <Text style={{ padding: 10, fontSize: 13, color: '#166534' }}>No SDF reminder calls logged for this filter yet.</Text>;
                     }
                     return filteredSdf.map((item: any, idx: number) => {
                       const recUrl = item.recording_url
                         ? (String(item.recording_url).startsWith('http') ? item.recording_url : `${getApiBase()}${item.recording_url}`)
                         : null;
                       return (
-                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#fde68a' }}>
-                          <Text style={{ width: 46, fontSize: 11, fontWeight: '700', color: '#78350f' }}>{idx + 1}</Text>
-                          <Text style={{ width: 90, fontSize: 11, fontWeight: '700', color: '#0f172a' }}>{item.reg_no}{item.is_test ? ' (T)' : ''}</Text>
-                          <Text style={{ width: 150, fontSize: 11, color: '#1e293b' }} numberOfLines={1}>{item.student_name}</Text>
-                          <Text style={{ width: 130, fontSize: 11, fontWeight: '700', color: '#b45309' }} numberOfLines={1}>
+                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#bbf7d0' }}>
+                          <Text style={{ width: 46, fontSize: 12.5, fontWeight: '700', color: '#14532d' }}>{idx + 1}</Text>
+                          <Text style={{ width: 90, fontSize: 12.5, fontWeight: '700', color: '#0f172a' }}>{item.reg_no}{item.is_test ? ' (T)' : ''}</Text>
+                          <Text style={{ width: 150, fontSize: 12.5, color: '#1e293b' }} numberOfLines={1}>{item.student_name}</Text>
+                          <Text style={{ width: 130, fontSize: 12.5, fontWeight: '700', color: '#15803d' }} numberOfLines={1}>
                             {String(item.due_months || '').replace(/^SDF Due\s*\(([^)]+)\)$/i, '$1')}
                           </Text>
-                          <Text style={{ width: 120, fontSize: 11, color: '#334155' }} numberOfLines={1}>
+                          <Text style={{ width: 120, fontSize: 12.5, color: '#334155' }} numberOfLines={1}>
                             {item.last_target ? `${item.last_target}: ` : ''}{item.last_dialed_mobile || item.father_mobile || item.mother_mobile || '-'}
                           </Text>
-                          <Text style={{ width: 95, fontSize: 11, fontWeight: '700', color: item.status === 'answered' ? '#15803d' : item.status === 'calling' ? '#dc2626' : '#b45309' }}>
+                          <Text style={{ width: 95, fontSize: 12.5, fontWeight: '700', color: item.status === 'answered' ? '#15803d' : item.status === 'calling' ? '#dc2626' : '#15803d' }}>
                             {item.status} ({item.attempt_count || 0})
                           </Text>
-                          <Text style={{ width: 65, fontSize: 11, color: '#334155' }}>{item.duration_seconds || 0}s</Text>
-                          <Text style={{ width: 145, fontSize: 10, color: '#78350f' }} numberOfLines={1}>
+                          <Text style={{ width: 65, fontSize: 12.5, color: '#334155' }}>{item.duration_seconds || 0}s</Text>
+                          <Text style={{ width: 145, fontSize: 13, color: '#14532d' }} numberOfLines={1}>
                             {formatCallDateTime(item.last_called_at || item.answered_at)}
                           </Text>
                           <View style={{ width: 170, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -1619,17 +1619,17 @@ export default function DueFeesScreen() {
                                 onPress={() => void Linking.openURL(recUrl)}
                                 style={{ backgroundColor: '#0f766e', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 }}
                               >
-                                <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>▶ Recording</Text>
+                                <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>▶ Recording</Text>
                               </TouchableOpacity>
                             ) : (
-                              <Text style={{ fontSize: 10, color: '#64748b', flexShrink: 1 }} numberOfLines={1}>{item.notes || '-'}</Text>
+                              <Text style={{ fontSize: 13, color: '#64748b', flexShrink: 1 }} numberOfLines={1}>{item.notes || '-'}</Text>
                             )}
                             {!item.is_test && item.status !== 'pending' && item.status !== 'calling' && (
                               <TouchableOpacity
                                 onPress={() => void handleRetryReminderCall(item.id)}
                                 style={{ backgroundColor: '#d97706', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 }}
                               >
-                                <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>↻ Retry</Text>
+                                <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>↻ Retry</Text>
                               </TouchableOpacity>
                             )}
                           </View>
