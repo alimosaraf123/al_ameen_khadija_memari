@@ -11,10 +11,18 @@ router.put('/reminder/settings',auth,allow('super_admin','admin','office'),async
   const hasEnabled=typeof req.body?.is_enabled==='boolean';
   const hasClasses=Array.isArray(req.body?.active_classes);
   const hasForceRun=typeof req.body?.force_run_now==='boolean';
+  const hasSdfEnabled=typeof req.body?.sdf_enabled==='boolean';
+  const hasSdfForceRun=typeof req.body?.sdf_force_run_now==='boolean';
+  const hasSdfClasses=Array.isArray(req.body?.sdf_active_classes);
+  const hasSdfMin=req.body?.sdf_min_amount!==undefined;
   const settings=await dueReminderService.setSettings({
     isEnabled:hasEnabled?req.body.is_enabled:undefined,
     activeClasses:hasClasses?req.body.active_classes:undefined,
     forceRunNow:hasForceRun?req.body.force_run_now:undefined,
+    sdfEnabled:hasSdfEnabled?req.body.sdf_enabled:undefined,
+    sdfForceRunNow:hasSdfForceRun?req.body.sdf_force_run_now:undefined,
+    sdfActiveClasses:hasSdfClasses?req.body.sdf_active_classes:undefined,
+    sdfMinAmount:hasSdfMin?req.body.sdf_min_amount:undefined,
     updatedBy:req.user?.username||req.user?.name||String(req.user?.userId||'admin')
   });
   res.json({success:true,settings});
@@ -23,6 +31,23 @@ router.put('/reminder/settings',auth,allow('super_admin','admin','office'),async
 router.post('/reminder/sync',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
   const result=await dueReminderService.syncEligibleDueStudents();
   res.json({success:true,...result});
+}));
+
+router.post('/reminder/sdf/sync',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const result=await dueReminderService.syncEligibleSdfStudents({minAmount:req.body?.min_amount});
+  res.json({success:true,...result});
+}));
+
+router.post('/reminder/sdf/test-call',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{
+  const {mobile,reg_no,student_name,sdf_due_amount}=req.body||{};
+  const queued=await dueReminderService.queueSdfTestCall({
+    mobile,
+    regNo:reg_no,
+    studentName:student_name,
+    sdfDueAmount:sdf_due_amount,
+    updatedBy:req.user?.username||req.user?.name||'admin'
+  });
+  res.json({success:true,queued});
 }));
 
 router.post('/reminder/calls/:id/retry',auth,allow('super_admin','admin','office'),asyncHandler(async(req,res)=>{

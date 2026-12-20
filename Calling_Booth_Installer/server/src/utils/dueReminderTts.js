@@ -141,13 +141,40 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
   return `${prefix} কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
 }
 
-async function synthesizeTextToAlaw(text) {
+function buildSdfReminderText({ regNo, studentName, sdfDueAmount }) {
+  const cleanName = toTitleCase(studentName);
+  const amount = Math.round(Number(sdfDueAmount || 0));
+  return `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা জমা করে দিন। ধন্যবাদ।`;
+}
+
+let cachedHangupPrompts = null;
+
+async function synthesizeHangupPromptsToAlaw() {
+  if (cachedHangupPrompts) return cachedHangupPrompts;
+  const phrases = [
+    'মেসেজটি শুনে থাকলে অনুগ্রহ করে এখনই কলটি কেটে দিন।',
+    'অনুগ্রহ করে কলটি কেটে দিন।',
+    'দয়া করে এখনই কলটি কেটে দিন, না হলে কলটি কেটে যাবে।'
+  ];
+  const waitSilence = Buffer.alloc(44000, 0xd5); // 5.5s silence at 8kHz to wait for user hangup
+  const prompts = [];
+  for (const p of phrases) {
+    const audio = await synthesizeTextToAlaw(p, { leadingSilenceBytes: 1600, trailingSilenceBytes: 0 });
+    prompts.push(Buffer.concat([audio, waitSilence]));
+  }
+  cachedHangupPrompts = prompts;
+  return prompts;
+}
+
+async function synthesizeTextToAlaw(text, opts = {}) {
+  const leadingBytes = typeof opts.leadingSilenceBytes === 'number' ? opts.leadingSilenceBytes : 4000;
+  const trailingBytes = typeof opts.trailingSilenceBytes === 'number' ? opts.trailingSilenceBytes : 6400;
   const chunks = splitTtsChunks(text);
   const decoder = await getDecoder();
   const alawParts = [];
 
-  // 0.5s leading silence (4000 bytes at 8kHz) so first words are never clipped on pickup
-  alawParts.push(Buffer.alloc(4000, 0xd5));
+  // Leading silence so first words are never clipped on pickup
+  if (leadingBytes > 0) alawParts.push(Buffer.alloc(leadingBytes, 0xd5));
 
   for (const chunk of chunks) {
     const resp = await axios.get('https://translate.google.com/translate_tts', {
@@ -207,12 +234,14 @@ async function synthesizeTextToAlaw(text) {
     alawParts.push(alawBuf);
   }
 
-  // 0.8s trailing silence before auto-hangup
-  alawParts.push(Buffer.alloc(6400, 0xd5));
+  // Trailing silence before auto-hangup
+  if (trailingBytes > 0) alawParts.push(Buffer.alloc(trailingBytes, 0xd5));
   return Buffer.concat(alawParts);
 }
 
 module.exports = {
   buildDueReminderText,
+  buildSdfReminderText,
   synthesizeTextToAlaw,
+  synthesizeHangupPromptsToAlaw,
 };

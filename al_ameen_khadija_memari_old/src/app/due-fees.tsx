@@ -38,6 +38,21 @@ const formatCurrency = (val: any) => {
   });
 };
 
+const formatCallDateTime = (val?: string | null) => {
+  if (!val) return '-';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+};
+
 interface DueColumnDef {
   key: string;
   label: string;
@@ -218,6 +233,142 @@ export default function DueFeesScreen() {
   const [reminderClassFilter, setReminderClassFilter] = useState<string>('ALL');
   const [togglingForceRun, setTogglingForceRun] = useState(false);
 
+  // SDF Due Reminder State (Min ₹100 • Every Thursday)
+  const [togglingSdf, setTogglingSdf] = useState(false);
+  const [syncingSdf, setSyncingSdf] = useState(false);
+  const [togglingSdfForceRun, setTogglingSdfForceRun] = useState(false);
+  const [savingSdfClasses, setSavingSdfClasses] = useState(false);
+  const [sendingSdfTest, setSendingSdfTest] = useState(false);
+  const [sdfTestInput, setSdfTestInput] = useState('');
+  const [showSdfLogs, setShowSdfLogs] = useState(false);
+  const [sdfClassFilter, setSdfClassFilter] = useState<string>('ALL');
+
+  const handleToggleSdfEnabled = async () => {
+    const nextVal = !Boolean(reminderData?.settings?.sdf_enabled);
+    try {
+      setTogglingSdf(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ sdf_enabled: nextVal }),
+      });
+      if (res?.success) await loadReminderStatus();
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to update SDF auto-call');
+    } finally {
+      setTogglingSdf(false);
+    }
+  };
+
+  const handleSyncSdf = async () => {
+    try {
+      setSyncingSdf(true);
+      const res = await api('/api/dues/reminder/sdf/sync', { method: 'POST', body: JSON.stringify({ min_amount: 100 }) });
+      if (res?.success) {
+        Alert.alert('SDF Dues Synced', `Active students with SDF due ≥ ₹${res.minAmount}: ${res.synced} (Cycle: ${res.cycleMonth})`);
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Sync Failed', err?.message || 'Could not sync SDF dues');
+    } finally {
+      setSyncingSdf(false);
+    }
+  };
+
+  const handleToggleSdfForceRun = async () => {
+    const isRunning = Boolean(reminderData?.settings?.sdf_force_run_now);
+    const activeList: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
+      ? reminderData.settings.sdf_active_classes
+      : [];
+    const targetLabel = activeList.length === 0 ? 'All Classes' : activeList.join(', ');
+    if (!isRunning && Platform.OS === 'web' && typeof window !== 'undefined') {
+      const ok = window.confirm(`এখনই SDF Due ভয়েস কল শুরু করবেন?\n\nSelected Classes: ${targetLabel}\nMinimum Due: ₹100`);
+      if (!ok) return;
+    }
+    try {
+      setTogglingSdfForceRun(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ sdf_force_run_now: !isRunning }),
+      });
+      if (res?.success) await loadReminderStatus();
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to toggle SDF Run Now');
+    } finally {
+      setTogglingSdfForceRun(false);
+    }
+  };
+
+  const handleToggleSdfClass = async (className: string) => {
+    const current: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
+      ? reminderData.settings.sdf_active_classes
+      : [];
+    let next: string[];
+    if (current.length === 0) next = [className];
+    else if (current.includes(className)) next = current.filter((c) => c !== className);
+    else next = [...current, className];
+    try {
+      setSavingSdfClasses(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ sdf_active_classes: next }),
+      });
+      if (res?.success) {
+        setSdfClassFilter(next.length > 0 ? 'SELECTED' : 'ALL');
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to update SDF active classes');
+    } finally {
+      setSavingSdfClasses(false);
+    }
+  };
+
+  const handleSelectAllSdfClasses = async () => {
+    try {
+      setSavingSdfClasses(true);
+      const res = await api('/api/dues/reminder/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ sdf_active_classes: [] }),
+      });
+      if (res?.success) {
+        setSdfClassFilter('ALL');
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to reset SDF class filter');
+    } finally {
+      setSavingSdfClasses(false);
+    }
+  };
+
+  const handleSdfTestCall = async () => {
+    const clean = sdfTestInput.trim();
+    if (!clean) {
+      Alert.alert('Input Required', 'Enter a 10-digit mobile number or Student Reg No for SDF Test Call.');
+      return;
+    }
+    try {
+      setSendingSdfTest(true);
+      const isTenDigits = /^\d{10}$/.test(clean.replace(/\D/g, '')) && clean.replace(/\D/g, '').length === 10;
+      const body = isTenDigits
+        ? { mobile: clean.replace(/\D/g, ''), reg_no: '37262', student_name: 'Kalema Khatun', sdf_due_amount: 500 }
+        : { reg_no: clean };
+      const res = await api('/api/dues/reminder/sdf/test-call', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      if (res?.success) {
+        Alert.alert('SDF Test Call Queued', 'Calling Booth PC will dial within 10 seconds.');
+        setShowSdfLogs(true);
+        await loadReminderStatus();
+      }
+    } catch (err: any) {
+      Alert.alert('SDF Test Call Failed', err?.message || 'Could not queue SDF test call');
+    } finally {
+      setSendingSdfTest(false);
+    }
+  };
+
   const handleRetryReminderCall = async (callId: number) => {
     try {
       const res = await api(`/api/dues/reminder/calls/${callId}/retry`, { method: 'POST' });
@@ -393,15 +544,26 @@ export default function DueFeesScreen() {
     const shouldPoll = Boolean(
       reminderData?.settings?.is_enabled ||
       reminderData?.settings?.force_run_now ||
+      reminderData?.settings?.sdf_enabled ||
+      reminderData?.settings?.sdf_force_run_now ||
       reminderData?.activeCall ||
-      showReminderLogs
+      showReminderLogs ||
+      showSdfLogs
     );
     if (!shouldPoll) return;
     const t = setInterval(() => {
       void loadReminderStatus();
     }, 5000);
     return () => clearInterval(t);
-  }, [reminderData?.settings?.is_enabled, reminderData?.settings?.force_run_now, Boolean(reminderData?.activeCall), showReminderLogs]);
+  }, [
+    reminderData?.settings?.is_enabled,
+    reminderData?.settings?.force_run_now,
+    reminderData?.settings?.sdf_enabled,
+    reminderData?.settings?.sdf_force_run_now,
+    Boolean(reminderData?.activeCall),
+    showReminderLogs,
+    showSdfLogs,
+  ]);
 
   const loadDueList = async (targetToDate = toDate, targetClass = selectedClass, targetSession = selectedSession) => {
     try {
@@ -1107,14 +1269,16 @@ export default function DueFeesScreen() {
                 })}
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator>
-                <View style={{ minWidth: 820 }}>
+                <View style={{ minWidth: 1015 }}>
                   <View style={{ flexDirection: 'row', backgroundColor: '#f1f5f9', paddingVertical: 6, paddingHorizontal: 8, borderRadius: 6 }}>
+                    <Text style={{ width: 46, fontWeight: '800', fontSize: 11, color: '#334155' }}>SL No</Text>
                     <Text style={{ width: 90, fontWeight: '800', fontSize: 11, color: '#334155' }}>Reg No</Text>
                     <Text style={{ width: 150, fontWeight: '800', fontSize: 11, color: '#334155' }}>Student</Text>
                     <Text style={{ width: 130, fontWeight: '800', fontSize: 11, color: '#334155' }}>Due Months</Text>
                     <Text style={{ width: 120, fontWeight: '800', fontSize: 11, color: '#334155' }}>Target / Mobile</Text>
                     <Text style={{ width: 95, fontWeight: '800', fontSize: 11, color: '#334155' }}>Status</Text>
                     <Text style={{ width: 65, fontWeight: '800', fontSize: 11, color: '#334155' }}>Duration</Text>
+                    <Text style={{ width: 145, fontWeight: '800', fontSize: 11, color: '#334155' }}>Call Time</Text>
                     <Text style={{ width: 170, fontWeight: '800', fontSize: 11, color: '#334155' }}>Recording / Notes</Text>
                   </View>
                   {(() => {
@@ -1133,12 +1297,13 @@ export default function DueFeesScreen() {
                     if (filteredLogs.length === 0) {
                       return <Text style={{ padding: 10, fontSize: 12, color: '#64748b' }}>No reminder calls logged for this filter yet.</Text>;
                     }
-                    return filteredLogs.map((item: any) => {
+                    return filteredLogs.map((item: any, idx: number) => {
                       const recUrl = item.recording_url
                         ? (String(item.recording_url).startsWith('http') ? item.recording_url : `${getApiBase()}${item.recording_url}`)
                         : null;
                       return (
                         <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                          <Text style={{ width: 46, fontSize: 11, fontWeight: '700', color: '#475569' }}>{idx + 1}</Text>
                           <Text style={{ width: 90, fontSize: 11, fontWeight: '700', color: '#0f172a' }}>{item.reg_no}{item.is_test ? ' (T)' : ''}</Text>
                           <Text style={{ width: 150, fontSize: 11, color: '#1e293b' }} numberOfLines={1}>{item.student_name}</Text>
                           <Text style={{ width: 130, fontSize: 11, color: '#475569' }} numberOfLines={1}>{item.due_months}</Text>
@@ -1149,6 +1314,303 @@ export default function DueFeesScreen() {
                             {item.status} ({item.attempt_count || 0})
                           </Text>
                           <Text style={{ width: 65, fontSize: 11, color: '#334155' }}>{item.duration_seconds || 0}s</Text>
+                          <Text style={{ width: 145, fontSize: 10, color: '#334155' }} numberOfLines={1}>
+                            {formatCallDateTime(item.last_called_at || item.answered_at)}
+                          </Text>
+                          <View style={{ width: 170, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            {recUrl ? (
+                              <TouchableOpacity
+                                onPress={() => void Linking.openURL(recUrl)}
+                                style={{ backgroundColor: '#0f766e', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 }}
+                              >
+                                <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>▶ Recording</Text>
+                              </TouchableOpacity>
+                            ) : (
+                              <Text style={{ fontSize: 10, color: '#64748b', flexShrink: 1 }} numberOfLines={1}>{item.notes || '-'}</Text>
+                            )}
+                            {!item.is_test && item.status !== 'pending' && item.status !== 'calling' && (
+                              <TouchableOpacity
+                                onPress={() => void handleRetryReminderCall(item.id)}
+                                style={{ backgroundColor: '#d97706', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 }}
+                              >
+                                <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>↻ Retry</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                      );
+                    });
+                  })()}
+                </View>
+              </ScrollView>
+            </View>
+          )}
+        </View>
+
+        {/* Auto SDF Due Reminder Voice Call Control (Min ₹100 • Every Thursday) */}
+        <View style={{ backgroundColor: '#fffbeb', borderRadius: 12, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#fcd34d' }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 240 }}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: '#78350f' }}>
+                💰 Auto SDF Due Reminder Voice Call (Minimum ₹100 • Every Thursday)
+              </Text>
+              <Text style={{ fontSize: 12, color: '#92400e', marginTop: 2 }}>
+                প্রতি বৃহস্পতিবার • 8 AM – 8 PM • Active DB Students (SDF Due ≥ ₹100) • শুধু SDF Due বলবে
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity
+                onPress={handleToggleSdfEnabled}
+                disabled={togglingSdf}
+                style={{
+                  backgroundColor: reminderData?.settings?.sdf_enabled ? '#16a34a' : '#dc2626',
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+                  {togglingSdf ? 'Saving...' : reminderData?.settings?.sdf_enabled ? '● SDF AUTO: ON' : '○ SDF AUTO: OFF'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleToggleSdfForceRun}
+                disabled={togglingSdfForceRun}
+                style={{
+                  backgroundColor: reminderData?.settings?.sdf_force_run_now ? '#ea580c' : '#15803d',
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+                  {togglingSdfForceRun ? 'Updating...' : reminderData?.settings?.sdf_force_run_now ? '⏹ Stop SDF Run' : '▶ Run Now'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleSyncSdf}
+                disabled={syncingSdf}
+                style={{ backgroundColor: '#b45309', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                  {syncingSdf ? 'Syncing...' : '🔄 Sync SDF (≥₹100)'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => { setShowSdfLogs((v) => !v); void loadReminderStatus(); }}
+                style={{ backgroundColor: '#334155', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                  {showSdfLogs ? '▲ Hide Logs' : `📋 SDF Logs (${reminderData?.sdfLogs?.length || 0})`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0369a1', backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                Pending: {reminderData?.sdfSummary?.pending || 0}
+              </Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803d', backgroundColor: '#dcfce7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                Confirmed: {reminderData?.sdfSummary?.answered || 0}
+              </Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                Retry: {reminderData?.sdfSummary?.retry_wait || 0}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: reminderData?.settings?.sdf_force_run_now ? '#ffffff' : reminderData?.sdfWindow?.allowed ? '#15803d' : '#64748b',
+                  backgroundColor: reminderData?.settings?.sdf_force_run_now ? '#ea580c' : reminderData?.sdfWindow?.allowed ? '#dcfce7' : '#f1f5f9',
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                }}
+              >
+                {reminderData?.settings?.sdf_force_run_now
+                  ? 'MANUAL SDF RUN ACTIVE'
+                  : `Window: ${reminderData?.sdfWindow?.allowed ? 'ACTIVE NOW (THURSDAY)' : 'WAITING (Every Thursday 8AM-8PM)'}`}
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TextInput
+                value={sdfTestInput}
+                onChangeText={setSdfTestInput}
+                placeholder="SDF Test Mobile / Reg No"
+                placeholderTextColor="#94a3b8"
+                style={{
+                  borderWidth: 1,
+                  borderColor: '#fcd34d',
+                  borderRadius: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  fontSize: 12,
+                  minWidth: 165,
+                  color: '#0f172a',
+                  backgroundColor: '#ffffff',
+                }}
+              />
+              <TouchableOpacity
+                onPress={handleSdfTestCall}
+                disabled={sendingSdfTest}
+                style={{ backgroundColor: '#9333ea', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 6 }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                  {sendingSdfTest ? 'Queuing...' : '📞 Test SDF'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {Array.isArray(reminderData?.sdfClassSummary) && reminderData.sdfClassSummary.length > 0 && (
+            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#fde68a' }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#78350f' }}>
+                  🎯 SDF Class-wise Active Control
+                </Text>
+                <Text style={{ fontSize: 11, color: '#92400e', fontWeight: '600' }}>
+                  {(reminderData?.settings?.sdf_active_classes || []).length === 0
+                    ? 'Active: All Classes'
+                    : `Active: ${(reminderData.settings.sdf_active_classes || []).join(', ')}`}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                <TouchableOpacity
+                  onPress={handleSelectAllSdfClasses}
+                  disabled={savingSdfClasses}
+                  style={{
+                    backgroundColor: (reminderData?.settings?.sdf_active_classes || []).length === 0 ? '#78350f' : '#ffffff',
+                    borderColor: '#d97706',
+                    borderWidth: 1,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: (reminderData?.settings?.sdf_active_classes || []).length === 0 ? '#ffffff' : '#78350f' }}>
+                    🌐 All Classes
+                  </Text>
+                </TouchableOpacity>
+
+                {reminderData.sdfClassSummary.map((cs: any) => {
+                  const activeList: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
+                    ? reminderData.settings.sdf_active_classes
+                    : [];
+                  const isSelected = activeList.includes(cs.class_name);
+                  const isAll = activeList.length === 0;
+                  const isOn = isAll || isSelected;
+                  const allDone = cs.total > 0 && cs.remaining === 0;
+                  return (
+                    <TouchableOpacity
+                      key={cs.class_name}
+                      onPress={() => handleToggleSdfClass(cs.class_name)}
+                      disabled={savingSdfClasses}
+                      style={{
+                        backgroundColor: allDone ? '#f0fdf4' : isOn ? '#fef08a' : '#ffffff',
+                        borderColor: allDone ? '#86efac' : isOn ? '#d97706' : '#cbd5e1',
+                        borderWidth: 1.5,
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: isOn ? '#78350f' : '#475569' }}>
+                        {isSelected ? '☑ ' : isAll ? '● ' : '☐ '}{cs.class_name}
+                      </Text>
+                      <Text style={{ fontSize: 10, color: isOn ? '#92400e' : '#64748b', fontWeight: '600' }}>
+                        ✓ {cs.answered}/{cs.total} • {cs.remaining > 0 ? `বাকি ${cs.remaining}` : 'Done'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {showSdfLogs && (
+            <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#fde68a', paddingTop: 10 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {['ALL', 'SELECTED', 'TEST', ...((reminderData?.sdfClassSummary || []).map((c: any) => c.class_name))].map((cls) => {
+                  const activeList: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
+                    ? reminderData.settings.sdf_active_classes
+                    : [];
+                  if (cls === 'SELECTED' && activeList.length === 0) return null;
+                  return (
+                    <TouchableOpacity
+                      key={cls}
+                      onPress={() => setSdfClassFilter(cls)}
+                      style={{
+                        backgroundColor: sdfClassFilter === cls ? '#78350f' : '#ffffff',
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: '#fcd34d',
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: sdfClassFilter === cls ? '#ffffff' : '#78350f' }}>
+                        {cls === 'ALL' ? 'All SDF Logs' : cls === 'SELECTED' ? `Selected (${activeList.join(', ')})` : cls === 'TEST' ? 'Test Calls' : cls}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator>
+                <View style={{ minWidth: 1015 }}>
+                  <View style={{ flexDirection: 'row', backgroundColor: '#fef3c7', paddingVertical: 6, paddingHorizontal: 8, borderRadius: 6 }}>
+                    <Text style={{ width: 46, fontWeight: '800', fontSize: 11, color: '#78350f' }}>SL No</Text>
+                    <Text style={{ width: 90, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Reg No</Text>
+                    <Text style={{ width: 150, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Student</Text>
+                    <Text style={{ width: 130, fontWeight: '800', fontSize: 11, color: '#78350f' }}>SDF Due</Text>
+                    <Text style={{ width: 120, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Target / Mobile</Text>
+                    <Text style={{ width: 95, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Status</Text>
+                    <Text style={{ width: 65, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Duration</Text>
+                    <Text style={{ width: 145, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Call Time</Text>
+                    <Text style={{ width: 170, fontWeight: '800', fontSize: 11, color: '#78350f' }}>Recording / Notes</Text>
+                  </View>
+                  {(() => {
+                    const activeList: string[] = Array.isArray(reminderData?.settings?.sdf_active_classes)
+                      ? reminderData.settings.sdf_active_classes
+                      : [];
+                    const filteredSdf = (reminderData?.sdfLogs || []).filter((item: any) => {
+                      if (sdfClassFilter === 'ALL') return true;
+                      if (sdfClassFilter === 'SELECTED') {
+                        if (activeList.length === 0) return true;
+                        return !item.is_test && activeList.includes(String(item.class_name || '').trim());
+                      }
+                      if (sdfClassFilter === 'TEST') return Boolean(item.is_test);
+                      return !item.is_test && String(item.class_name || '').trim() === sdfClassFilter;
+                    });
+                    if (filteredSdf.length === 0) {
+                      return <Text style={{ padding: 10, fontSize: 12, color: '#92400e' }}>No SDF reminder calls logged for this filter yet.</Text>;
+                    }
+                    return filteredSdf.map((item: any, idx: number) => {
+                      const recUrl = item.recording_url
+                        ? (String(item.recording_url).startsWith('http') ? item.recording_url : `${getApiBase()}${item.recording_url}`)
+                        : null;
+                      return (
+                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#fde68a' }}>
+                          <Text style={{ width: 46, fontSize: 11, fontWeight: '700', color: '#78350f' }}>{idx + 1}</Text>
+                          <Text style={{ width: 90, fontSize: 11, fontWeight: '700', color: '#0f172a' }}>{item.reg_no}{item.is_test ? ' (T)' : ''}</Text>
+                          <Text style={{ width: 150, fontSize: 11, color: '#1e293b' }} numberOfLines={1}>{item.student_name}</Text>
+                          <Text style={{ width: 130, fontSize: 11, fontWeight: '700', color: '#b45309' }} numberOfLines={1}>{item.due_months}</Text>
+                          <Text style={{ width: 120, fontSize: 11, color: '#334155' }} numberOfLines={1}>
+                            {item.last_target ? `${item.last_target}: ` : ''}{item.last_dialed_mobile || item.father_mobile || item.mother_mobile || '-'}
+                          </Text>
+                          <Text style={{ width: 95, fontSize: 11, fontWeight: '700', color: item.status === 'answered' ? '#15803d' : item.status === 'calling' ? '#dc2626' : '#b45309' }}>
+                            {item.status} ({item.attempt_count || 0})
+                          </Text>
+                          <Text style={{ width: 65, fontSize: 11, color: '#334155' }}>{item.duration_seconds || 0}s</Text>
+                          <Text style={{ width: 145, fontSize: 10, color: '#78350f' }} numberOfLines={1}>
+                            {formatCallDateTime(item.last_called_at || item.answered_at)}
+                          </Text>
                           <View style={{ width: 170, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             {recUrl ? (
                               <TouchableOpacity

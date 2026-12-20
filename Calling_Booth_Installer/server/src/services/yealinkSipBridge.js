@@ -296,16 +296,16 @@ function detectStudentAudio(session, msg) {
     sumSq += pcm[i] * pcm[i];
   }
   const meanEnergy = sumSq / pcm.length;
-  if (meanEnergy < 15000) {
+  if (meanEnergy < 25000) {
     session.studentSpeechFrames = Math.max(0, (session.studentSpeechFrames || 0) - 0.25);
     return;
   }
 
   session.studentSpeechFrames = (session.studentSpeechFrames || 0) + 1;
   if (
-    session.studentSpeechFrames >= 18 &&
+    session.studentSpeechFrames >= 28 &&
     session.gwSpeechSeen &&
-    Date.now() - (session.lastGwSpeechAt || 0) <= 10000
+    Date.now() - (session.lastGwSpeechAt || 0) <= 6000
   ) {
     markParentAnswered(session, 'two_way_conversation');
   }
@@ -343,10 +343,10 @@ function detectAnswerFromGatewayAudio(session, msg) {
 
   // Non-ring audio from gateway (could be parent voice OR caller tune)
   session.nonRingSpeechFrames = (session.nonRingSpeechFrames || 0) + 1;
-  if (session.nonRingSpeechFrames >= 8) {
+  if (session.nonRingSpeechFrames >= 10) {
     session.gwSpeechSeen = true;
     session.lastGwSpeechAt = Date.now();
-    if ((session.studentSpeechFrames || 0) >= 18) {
+    if ((session.studentSpeechFrames || 0) >= 28) {
       markParentAnswered(session, 'two_way_conversation');
     }
   }
@@ -1802,13 +1802,37 @@ async function cleanupSession(session, reason) {
     const recordingUrl = await finalizeCallRecording(session);
     if (typeof session.resolveDueReminderCall === 'function') {
       const busyDetected = Boolean(session.dueBusyDetected) || reason === 'busy_announcement';
-      const answered = !busyDetected && Boolean(session.answeredAt && durationSec > 0 && reason !== 'bye_too_early');
+      const hasHangupPrompts = Array.isArray(session.hangupPrompts) && session.hangupPrompts.length > 0;
+      const stage = Number(session.dueStage || 0);
+      let answered = false;
+      let finalReason = reason;
+
+      if (busyDetected) {
+        answered = false;
+        finalReason = 'busy_announcement';
+      } else if (hasHangupPrompts) {
+        if (stage >= 1 && (reason === 'bye' || reason === 'cancel')) {
+          answered = true;
+          finalReason = `confirmed_hangup_${stage}`;
+        } else if (reason === 'bye' || reason === 'cancel') {
+          answered = false;
+          finalReason = 'early_bye';
+        } else if (reason === 'no_hangup_after_3_prompts') {
+          answered = false;
+          finalReason = 'no_hangup_after_3_prompts';
+        } else {
+          answered = false;
+        }
+      } else {
+        answered = Boolean(session.answeredAt && durationSec > 0 && reason !== 'bye_too_early');
+      }
+
       session.resolveDueReminderCall({
-        status: answered ? 'answered' : (String(reason).startsWith('failed_') ? 'failed' : 'no_answer'),
+        status: answered ? 'answered' : (String(finalReason).startsWith('failed_') ? 'failed' : 'no_answer'),
         answered,
         durationSec,
         recordingUrl: recordingUrl || null,
-        reason: busyDetected ? 'busy_announcement' : reason
+        reason: finalReason
       });
     }
     return;
@@ -1898,6 +1922,15 @@ function startDueReminderPlayback(session) {
   console.log(`[DueReminder SIP] Answer detected for ${session.dialedNumber}! Starting voice playback & recording.`);
   startCallRecording(session);
 
+  const stages = [session.alawBuffer];
+  if (Array.isArray(session.hangupPrompts) && session.hangupPrompts.length > 0) {
+    for (const p of session.hangupPrompts) {
+      if (p && p.length > 0) stages.push(p);
+    }
+  }
+  session.dueStage = 0;
+  let stageIdx = 0;
+  let activeBuf = stages[0];
   let offset = 0;
   let seq = Math.floor(Math.random() * 50000);
   let timestamp = Math.floor(Math.random() * 1000000);
@@ -1915,17 +1948,26 @@ function startDueReminderPlayback(session) {
     const nowNs = process.hrtime.bigint();
     let sentThisTick = 0;
     while (nowNs >= startNs + BigInt(packetIndex) * FRAME_NS && sentThisTick < 3) {
-      if (offset >= session.alawBuffer.length) {
-        clearInterval(session.duePlaybackInterval);
-        session.duePlaybackInterval = null;
-        console.log(`[DueReminder SIP] Voice playback finished for ${session.dialedNumber}. Hanging up automatically.`);
-        endCallSession(session, 'due_reminder_done');
-        return;
+      if (offset >= activeBuf.length) {
+        if (stageIdx + 1 < stages.length) {
+          stageIdx += 1;
+          session.dueStage = stageIdx;
+          activeBuf = stages[stageIdx];
+          offset = 0;
+          console.log(`[DueReminder SIP] ${session.dialedNumber} did not hang up yet — playing hang-up prompt #${stageIdx}/${stages.length - 1}`);
+        } else {
+          clearInterval(session.duePlaybackInterval);
+          session.duePlaybackInterval = null;
+          const endReason = stages.length > 1 ? 'no_hangup_after_3_prompts' : 'due_reminder_done';
+          console.log(`[DueReminder SIP] Playback ended (${endReason}) for ${session.dialedNumber}. Auto-hanging up.`);
+          endCallSession(session, endReason);
+          return;
+        }
       }
 
       const chunk = Buffer.alloc(160, 0xD5);
-      const avail = Math.min(160, session.alawBuffer.length - offset);
-      session.alawBuffer.copy(chunk, 0, offset, offset + avail);
+      const avail = Math.min(160, activeBuf.length - offset);
+      activeBuf.copy(chunk, 0, offset, offset + avail);
       offset += 160;
       packetIndex += 1;
       sentThisTick += 1;
@@ -1991,7 +2033,7 @@ function detectDueReminderAnswer(session, msg) {
   }
 }
 
-function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father', alawBuffer }) {
+function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father', alawBuffer, hangupPrompts = [] }) {
   return new Promise((resolve) => {
     if (!serverSocket) {
       return resolve({ status: 'failed', answered: false, durationSec: 0, recordingUrl: null, reason: 'sip_bridge_inactive' });
@@ -2017,6 +2059,8 @@ function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father',
       timeLimitSeconds: 90,
       isDueReminder: true,
       alawBuffer,
+      hangupPrompts: Array.isArray(hangupPrompts) ? hangupPrompts : [],
+      dueStage: 0,
       authRetried: false,
       startedAt: new Date(),
       answeredAt: null,
