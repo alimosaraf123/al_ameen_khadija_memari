@@ -2092,8 +2092,8 @@ function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father',
             const meanEnergy = sumSq / pcm.length;
             if (meanEnergy >= 2500) {
               session.dueBusySpeechFrames = (session.dueBusySpeechFrames || 0) + 1;
-              if (session.dueBusySpeechFrames >= 125) {
-                console.log(`[DueReminder SIP] Prolonged remote audio (>=2.5s, pause-tolerant) on ${session.dialedNumber}. Disconnecting to retry / call Mother!`);
+              if (session.dueBusySpeechFrames >= 200) {
+                console.log(`[DueReminder SIP] Prolonged remote audio (>=4.0s, pause-tolerant) on ${session.dialedNumber}. Disconnecting to retry / call Mother!`);
                 session.dueBusyDetected = true;
                 endCallSession(session, 'busy_announcement');
                 return;
