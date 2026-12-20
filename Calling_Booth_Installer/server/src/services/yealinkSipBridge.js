@@ -2084,22 +2084,22 @@ function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father',
         if (!session.duePlaying) {
           detectDueReminderAnswer(session, msg);
         } else if (!session.dueBusyDetected && session.duePlaybackStartedAt) {
-          // Detect constant sound (operator busy/switched-off/not-reachable/caller-tune monologue >= 3.0s continuous)
+          // Pause-tolerant operator announcement detector (busy / switched-off / not-reachable / caller-tune)
           const pcm = decodeRtpToPcm16(msg);
           if (pcm && pcm.length > 0) {
             let sumSq = 0;
             for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
             const meanEnergy = sumSq / pcm.length;
-            if (meanEnergy >= 5000) {
+            if (meanEnergy >= 2500) {
               session.dueBusySpeechFrames = (session.dueBusySpeechFrames || 0) + 1;
-              if (session.dueBusySpeechFrames >= 150) {
-                console.log(`[DueReminder SIP] Constant sound (>=3.0s) detected on ${session.dialedNumber}. Disconnecting to retry / call Mother!`);
+              if (session.dueBusySpeechFrames >= 125) {
+                console.log(`[DueReminder SIP] Prolonged remote audio (>=2.5s, pause-tolerant) on ${session.dialedNumber}. Disconnecting to retry / call Mother!`);
                 session.dueBusyDetected = true;
                 endCallSession(session, 'busy_announcement');
                 return;
               }
             } else {
-              session.dueBusySpeechFrames = Math.max(0, (session.dueBusySpeechFrames || 0) - 2);
+              session.dueBusySpeechFrames = Math.max(0, (session.dueBusySpeechFrames || 0) - 0.15);
             }
           }
         }
