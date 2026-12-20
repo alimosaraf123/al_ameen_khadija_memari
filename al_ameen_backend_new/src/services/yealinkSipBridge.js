@@ -2141,12 +2141,8 @@ function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father',
         session.gwRtpRemoteIp = rinfo.address;
         if (!session.duePlaying) {
           detectDueReminderAnswer(session, msg);
-        } else if (
-          !session.dueBusyDetected &&
-          session.duePlaybackStartedAt &&
-          (Date.now() - session.duePlaybackStartedAt) <= 10000
-        ) {
-          // Detect operator busy / switched-off monologue (>= 3.6s continuous speech during first 10s of playback)
+        } else if (!session.dueBusyDetected && session.duePlaybackStartedAt) {
+          // Detect constant sound (operator busy/switched-off/not-reachable/caller-tune monologue >= 3.0s continuous)
           const pcm = decodeRtpToPcm16(msg);
           if (pcm && pcm.length > 0) {
             let sumSq = 0;
@@ -2154,8 +2150,8 @@ function placeDueReminderCall({ mobile, regNo, studentName, relation = 'Father',
             const meanEnergy = sumSq / pcm.length;
             if (meanEnergy >= 5000) {
               session.dueBusySpeechFrames = (session.dueBusySpeechFrames || 0) + 1;
-              if (session.dueBusySpeechFrames >= 180) {
-                console.log(`[DueReminder SIP] Detected continuous operator announcement (busy/switched-off) on ${session.dialedNumber}. Ending so Mother can be called!`);
+              if (session.dueBusySpeechFrames >= 150) {
+                console.log(`[DueReminder SIP] Constant sound (>=3.0s) detected on ${session.dialedNumber}. Disconnecting to retry / call Mother!`);
                 session.dueBusyDetected = true;
                 endCallSession(session, 'busy_announcement');
                 return;
