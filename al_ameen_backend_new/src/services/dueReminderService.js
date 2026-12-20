@@ -960,6 +960,15 @@ function startDueReminderWorker() {
 
 async function getReminderStatusPayload() {
   await ensureDueReminderTables();
+  // Auto-recover any stale 'calling' rows stuck > 5 minutes (e.g. server restart mid-call)
+  await pool.query(
+    `UPDATE due_reminder_calls
+     SET status = CASE WHEN is_test THEN 'no_answer' ELSE 'pending' END,
+         notes = CASE WHEN is_test THEN 'Cleared stuck test call (restart)' ELSE 'Auto-recovered after restart' END,
+         updated_at = NOW()
+     WHERE status = 'calling'
+       AND COALESCE(last_called_at, updated_at) < NOW() - INTERVAL '5 minutes'`
+  ).catch(() => {});
   const settings = await getSettings();
   const win = isWithinDueReminderWindow();
   const sdfWin = isWithinSdfReminderWindow();
