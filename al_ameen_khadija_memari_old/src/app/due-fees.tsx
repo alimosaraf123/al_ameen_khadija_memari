@@ -1600,7 +1600,9 @@ export default function DueFeesScreen() {
                           <Text style={{ width: 46, fontSize: 11, fontWeight: '700', color: '#78350f' }}>{idx + 1}</Text>
                           <Text style={{ width: 90, fontSize: 11, fontWeight: '700', color: '#0f172a' }}>{item.reg_no}{item.is_test ? ' (T)' : ''}</Text>
                           <Text style={{ width: 150, fontSize: 11, color: '#1e293b' }} numberOfLines={1}>{item.student_name}</Text>
-                          <Text style={{ width: 130, fontSize: 11, fontWeight: '700', color: '#b45309' }} numberOfLines={1}>{item.due_months}</Text>
+                          <Text style={{ width: 130, fontSize: 11, fontWeight: '700', color: '#b45309' }} numberOfLines={1}>
+                            {String(item.due_months || '').replace(/^SDF Due\s*\(([^)]+)\)$/i, '$1')}
+                          </Text>
                           <Text style={{ width: 120, fontSize: 11, color: '#334155' }} numberOfLines={1}>
                             {item.last_target ? `${item.last_target}: ` : ''}{item.last_dialed_mobile || item.father_mobile || item.mother_mobile || '-'}
                           </Text>
