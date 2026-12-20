@@ -643,6 +643,7 @@ Thank you.`;
           <TouchableOpacity onPress={() => router.replace('/deposit-fund' as any)} style={styles.sdfMenuButton}><Text style={styles.sdfMenuText}>Statement</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => router.replace('/dues' as any)} style={styles.sdfMenuButton}><Text style={styles.sdfMenuText}>Bulk SDF Due Entry</Text></TouchableOpacity>
           <TouchableOpacity style={[styles.sdfMenuButton, styles.sdfMenuActive]}><Text style={styles.sdfMenuActiveText}>Due Reminder</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/due-fees' as any)} style={[styles.sdfMenuButton, { backgroundColor: '#b45309', borderColor: '#b45309' }]}><Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>📞 Auto SDF Voice Call →</Text></TouchableOpacity>
 
         </View>
 
