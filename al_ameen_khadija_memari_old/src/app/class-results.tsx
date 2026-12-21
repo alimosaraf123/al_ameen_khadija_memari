@@ -335,22 +335,31 @@ export default function ClassResults() {
     const pct = full ? ((total / full) * 100).toFixed(2) : '0.00';
     const photo = st.photo_url ? (String(st.photo_url).startsWith('http') ? st.photo_url : API_BASE + st.photo_url) : '';
     const getWrittenFull = (sub: any) => {
-      const sum = Number(sub.theory_marks || 0) + Number(sub.mcq_marks || 0);
-      return sum > 0 ? sum : Math.max(0, Number(sub.full_marks || 0) - Number(sub.oral_marks || 0));
+      const theory = Number(sub.theory_marks || 0);
+      return theory > 0 ? theory : Math.max(0, Number(sub.full_marks || 0) - Number(sub.mcq_marks || 0) - Number(sub.oral_marks || 0));
+    };
+    const getOralFull = (sub: any) => {
+      return Number(sub.mcq_marks || 0) + Number(sub.oral_marks || 0);
     };
     const rows = orderedSubjects
       .map((sub: any) => {
-        const writtenFull = getWrittenFull(sub).toFixed(2);
+        const writtenFull = fmtNum(getWrittenFull(sub));
+        const oralFull = fmtNum(getOralFull(sub));
         const isAbsentSub = st.marks?.[sub.id] === 'Absent';
         const rawWritten = st.written_marks?.[sub.id];
         const rawMcq = st.mcq_obtained?.[sub.id];
+        const rawOral = st.oral_obtained?.[sub.id];
         const writtenObtained = isAbsentSub
           ? '—'
-          : rawWritten == null && rawMcq == null
+          : rawWritten == null
             ? '—'
-            : fmtNum(Number(rawWritten || 0) + Number(rawMcq || 0));
-        const oralObtained = isAbsentSub ? '—' : (st.oral_obtained?.[sub.id] ?? '—');
-        return `<tr><td>${sub.subject_name}</td><td>${writtenFull}</td><td>${sub.oral_marks ?? 0}</td><td>${sub.full_marks}</td><td>${writtenObtained}</td><td>${oralObtained}</td><td>${st.marks?.[sub.id] ?? 'Absent'}</td><td>${isAbsentSub ? '—' : grade(Number(st.marks?.[sub.id] || 0), Number(sub.full_marks || 0))}</td></tr>`;
+            : fmtNum(Number(rawWritten));
+        const oralObtained = isAbsentSub
+          ? '—'
+          : rawMcq == null && rawOral == null
+            ? '—'
+            : fmtNum(Number(rawMcq || 0) + Number(rawOral || 0));
+        return `<tr><td>${sub.subject_name}</td><td>${writtenFull}</td><td>${oralFull}</td><td>${fmtNum(sub.full_marks)}</td><td>${writtenObtained}</td><td>${oralObtained}</td><td>${fmtNum(st.marks?.[sub.id] ?? 'Absent')}</td><td>${isAbsentSub ? '—' : grade(Number(st.marks?.[sub.id] || 0), Number(sub.full_marks || 0))}</td></tr>`;
       })
       .join('');
     // Compute rank for this student
@@ -366,7 +375,7 @@ export default function ClassResults() {
       if (allTotals[i].id === (st.student_id || st.registration_no)) { studentRank = String(rk); break; }
     }
     const grandWritten = scoredSubjects.reduce((a: number, x: any) => a + getWrittenFull(x), 0);
-    const grandOral = scoredSubjects.reduce((a: any, x: any) => a + Number(x.oral_marks || 0), 0);
+    const grandOral = scoredSubjects.reduce((a: number, x: any) => a + getOralFull(x), 0);
     const overallGrade = grade(total, full);
     const resultStatus = scoredSubjects.some((sub: any) => st.marks?.[sub.id] === 'Absent') ? 'Incomplete' : 'Pass';
 
