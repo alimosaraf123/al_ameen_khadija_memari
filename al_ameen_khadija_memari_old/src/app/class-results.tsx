@@ -277,7 +277,7 @@ export default function ClassResults() {
 
   const printResult = async () => {
     if (!selected) return;
-    const hideMinorInPrint = ['v', '5', 'vi', '6', 'vii', '7'].includes(normClass(selected?.class_name));
+    const hideMinorInPrint = ['v', '5', 'vi', '6', 'vii', '7', 'viii', '8'].includes(normClass(selected?.class_name));
     const orderedSubjects = selected.kind === 'terminal'
       ? sortSubjectsBySequence(subjects).filter((sub: any) => !(hideMinorInPrint && isExcludedMinorSubject(sub?.subject_name)))
       : subjects;
@@ -328,7 +328,7 @@ export default function ClassResults() {
       const p = f ? (v / f) * 100 : 0;
       return p >= 90 ? 'AA' : p >= 80 ? 'A+' : p >= 70 ? 'A' : p >= 60 ? 'B+' : p >= 50 ? 'B' : p >= 35 ? 'C' : 'D';
     };
-    const hideMinorInPrint = ['v', '5', 'vi', '6', 'vii', '7'].includes(normClass(selected?.class_name));
+    const hideMinorInPrint = ['v', '5', 'vi', '6', 'vii', '7', 'viii', '8'].includes(normClass(selected?.class_name));
     const orderedSubjects = sortSubjectsBySequence(subjects).filter(
       (sub: any) => !(hideMinorInPrint && isExcludedMinorSubject(sub?.subject_name))
     );
