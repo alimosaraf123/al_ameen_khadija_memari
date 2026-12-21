@@ -460,13 +460,10 @@ export default function ClassResults() {
     const hasPrevTerms = Boolean(prevTermsHtml);
     const mainCellPad = terms.length >= 2 ? '5px 6px' : '7px';
     const logoUrl = await getLogoDataUrl();
-    const printDateTime = new Date().toLocaleString('en-IN', {
+    const printDateTime = new Date().toLocaleDateString('en-IN', {
       day: '2-digit',
       month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
+      year: 'numeric'
     });
     const hPattern = (id: string) =>
       `<defs><pattern id="${id}" width="36" height="22" patternUnits="userSpaceOnUse"><rect width="36" height="22" fill="#e4f6ef"/><line x1="0" y1="1" x2="36" y2="1" stroke="#147a61" stroke-width="1.6"/><line x1="0" y1="3.4" x2="36" y2="3.4" stroke="#62bea4" stroke-width="0.6"/><line x1="0" y1="18.6" x2="36" y2="18.6" stroke="#62bea4" stroke-width="0.6"/><line x1="0" y1="21" x2="36" y2="21" stroke="#147a61" stroke-width="1.4"/><path d="M0,5.2 C9,5.2 9,16.8 18,16.8 C27,16.8 27,5.2 36,5.2" fill="none" stroke="#157f65" stroke-width="1.6"/><path d="M0,16.8 C9,16.8 9,5.2 18,5.2 C27,5.2 27,16.8 36,16.8" fill="none" stroke="#2da68a" stroke-width="1.6"/><path d="M0,11 C6,4.5 12,4.5 18,11 C24,17.5 30,17.5 36,11" fill="none" stroke="#116b55" stroke-width="1.15"/><path d="M0,11 C6,17.5 12,17.5 18,11 C24,4.5 30,4.5 36,11" fill="none" stroke="#47b99d" stroke-width="1.15"/><circle cx="9" cy="11" r="1.4" fill="#147a61"/><circle cx="27" cy="11" r="1.4" fill="#147a61"/></pattern></defs><rect width="100%" height="22" fill="url(#${id})"/>`;
