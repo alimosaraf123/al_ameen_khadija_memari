@@ -1,0 +1,14 @@
+node_modules/
+android/
+ios/
+.expo/
+dist/
+web-build/
+.*-check/
+.*-check-2/
+.scroll-verify/
+.status-semantics/
+.verify-toggle/
+*.log
+*.aab
+*.apk
