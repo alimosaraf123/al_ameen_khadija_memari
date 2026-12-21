@@ -65,6 +65,7 @@ interface DueColumnDef {
 const DUE_TABLE_COLUMNS: DueColumnDef[] = [
   { key: 'sl', label: 'Sl No', width: 60, align: 'center', sortable: true },
   { key: 'registration_no', label: 'Reg No', width: 90, align: 'center', sortable: true },
+  { key: 'class_name', label: 'Class', width: 85, align: 'center', sortable: true },
   { key: 'student_name', label: 'Name', width: 220, align: 'flex-start', sortable: true },
   { key: 'admission_due', label: 'Admission Due', width: 120, align: 'center', sortable: true },
   { key: 'monthly_due', label: 'Monthly Due', width: 120, align: 'center', sortable: true },
@@ -783,6 +784,10 @@ export default function DueFeesScreen() {
           } else {
             cmp = String(a.registration_no || '').localeCompare(String(b.registration_no || ''), undefined, { numeric: true });
           }
+          break;
+        }
+        case 'class_name': {
+          cmp = String(a.class_name || '').localeCompare(String(b.class_name || ''));
           break;
         }
         case 'student_name': {
@@ -1766,7 +1771,11 @@ export default function DueFeesScreen() {
                       {/* Reg No */}
                       <View style={[styles.tdCell, { width: 90 }]}>
                         <Text style={styles.tdTextBold}>{row.registration_no}</Text>
-                        <Text style={styles.tdSubtext}>{row.class_name}</Text>
+                      </View>
+
+                      {/* Class */}
+                      <View style={[styles.tdCell, { width: 85 }]}>
+                        <Text style={styles.tdTextBold}>{row.class_name || '-'}</Text>
                       </View>
 
                       {/* Name */}
