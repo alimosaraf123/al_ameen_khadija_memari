@@ -106,6 +106,7 @@ app.use('/api/marks',...moduleAccess('marks'),require('./src/routes/marks'));
 app.use('/api/board-results',...moduleAccess(['marks','published_results']),require('./src/routes/boardResults'));
 app.use('/api/terminal-exams',...moduleAccess(['terminal_exams','marks','published_results']),require('./src/routes/terminalExams'));
 app.use('/api/dues',...moduleAccess(['dues','students','deposit_fund']),require('./src/routes/dues'));
+app.use('/api/whatsapp',...moduleAccess(['dues','students','deposit_fund']),require('./src/routes/whatsapp'));
 app.use('/api/bank-matcher',...moduleAccess(['dues','deposit_fund','fees'],null,req=>req.method==='GET'&&req.path.startsWith('/download/')),require('./src/routes/bankStatementMatcher'));
 app.use('/api/hostel-fees',...moduleAccess(['dues','deposit_fund','fees','students']),require('./src/routes/hostelFees'));
 app.use('/api/daily-cashbook',...moduleAccess(['fees','dues','receipt_payment','daily_cashbook']),require('./src/routes/dailyCashBook'));
