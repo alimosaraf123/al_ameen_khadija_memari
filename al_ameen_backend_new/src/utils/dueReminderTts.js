@@ -80,6 +80,8 @@ function monthToBengali(name) {
   return map[key] || toTitleCase(name);
 }
 
+const ALREADY_PAID_NOTE = 'অর্থ পরিশোধ করা থাকলে বার্তাটি উপেক্ষা করুন।';
+
 function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthlyDue = 0, admissionDue = 0 }) {
   const yr = year || new Date().getFullYear();
   const cleanName = toTitleCase(studentName);
@@ -102,7 +104,7 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
     const monthsSpoken = months.length > 1
       ? `${months.slice(0, -1).join(', ')} ও ${months[months.length - 1]} ${yr}`
       : `${months[0]} ${yr}`;
-    return `${prefix} ${countWord} মাসের মাসিক ফি বাকি আছে, ${monthsSpoken}, এবং অ্যাডমিশন ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+    return `${prefix} ${countWord} মাসের মাসিক ফি বাকি আছে, ${monthsSpoken}, এবং অ্যাডমিশন ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
   }
 
   // Case 2: Monthly due (2000+) only
@@ -111,22 +113,22 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
     const monthsSpoken = months.length > 1
       ? `${months.slice(0, -1).join(', ')} ও ${months[months.length - 1]} ${yr}`
       : `${months[0]} ${yr}`;
-    return `${prefix} ${countWord} মাসের মাসিক ফি বাকি আছে, ${monthsSpoken}। অনুগ্রহ করে মাসিক ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+    return `${prefix} ${countWord} মাসের মাসিক ফি বাকি আছে, ${monthsSpoken}। অনুগ্রহ করে মাসিক ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
   }
 
   // Case 3: Admission due + small misc/medical fee (< 2000)
   if (hasAdmission && isSmallFee) {
-    return `${prefix} অ্যাডমিশন ফি এবং কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+    return `${prefix} অ্যাডমিশন ফি এবং কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
   }
 
   // Case 4: Admission due only
   if (hasAdmission) {
-    return `${prefix} অ্যাডমিশন ফি বাকি আছে। অনুগ্রহ করে অ্যাডমিশন ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+    return `${prefix} অ্যাডমিশন ফি বাকি আছে। অনুগ্রহ করে অ্যাডমিশন ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
   }
 
   // Case 5: Small misc/medical fee (< 2000) only — do NOT call it monthly fee
   if (isSmallFee) {
-    return `${prefix} কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+    return `${prefix} কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
   }
 
   // Fallback (legacy callers passing only dueMonthsText)
@@ -135,16 +137,16 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
     const monthsSpoken = months.length > 1
       ? `${months.slice(0, -1).join(', ')} ও ${months[months.length - 1]} ${yr}`
       : `${months[0]} ${yr}`;
-    return `${prefix} ${countWord} মাসের ফি বাকি আছে, ${monthsSpoken}। অনুগ্রহ করে মাসিক ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+    return `${prefix} ${countWord} মাসের ফি বাকি আছে, ${monthsSpoken}। অনুগ্রহ করে মাসিক ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
   }
 
-  return `${prefix} কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ধন্যবাদ।`;
+  return `${prefix} কিছু ফি বাকি আছে। অনুগ্রহ করে ফি পেমেন্ট করে দিন। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
 }
 
 function buildSdfReminderText({ regNo, studentName, sdfDueAmount }) {
   const cleanName = toTitleCase(studentName);
   const amount = Math.round(Number(sdfDueAmount || 0));
-  return `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা নগদ জমা করে দিন, অনলাইনে নয়। ধন্যবাদ।`;
+  return `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা নগদ জমা করে দিন, অনলাইনে নয়। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
 }
 
 let cachedHangupPrompts = null;
