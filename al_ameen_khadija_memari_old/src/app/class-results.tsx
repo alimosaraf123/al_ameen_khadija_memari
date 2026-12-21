@@ -97,6 +97,47 @@ const getTermOrder = (name: any): number | null => {
   return null;
 };
 
+// Required subject display sequence:
+// Beng, Eng-I, Eng-II, Math, Sci, P.Sc, L.Sc, Hist, Geo, Hindi, Arabic, Computer
+const SUBJECT_ORDER_RULES: RegExp[] = [
+  /^(?:beng|bengali|bangla|ben|1st\s*lang|first\s*lang)\b/,
+  /^(?:eng(?:lish)?\s*[-_ ]?(?:i|1)|eng1|engi)\b/,
+  /^(?:eng(?:lish)?\s*[-_ ]?(?:ii|2)|eng2|engii)\b/,
+  /^(?:math|maths|mathematics)\b/,
+  /^(?:sci|science|gen(?:eral)?\s*sci(?:ence)?)\b/,
+  /^(?:p\.?\s*sc|phy\.?\s*sc|phys(?:ical)?\s*sci(?:ence)?|physics|phy)\b/,
+  /^(?:l\.?\s*sc|life\.?\s*sc|life\s*sci(?:ence)?|bio(?:logy)?)\b/,
+  /^(?:hist|history)\b/,
+  /^(?:geo|geography)\b/,
+  /^(?:hindi|hind)\b/,
+  /^(?:arabic|arab|arbi)\b/,
+  /^(?:computer|comp(?:uter)?\s*(?:app|sc|science)?|cs)\b/,
+];
+
+const getSubjectOrder = (subjectName: any): number => {
+  const n = String(subjectName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  for (let i = 0; i < SUBJECT_ORDER_RULES.length; i++) {
+    if (SUBJECT_ORDER_RULES[i].test(n)) return i;
+  }
+  return SUBJECT_ORDER_RULES.length;
+};
+
+const sortSubjectsBySequence = <T extends { subject_name?: any }>(list: T[]): T[] => {
+  return [...(list || [])].sort((a, b) => {
+    const oa = getSubjectOrder(a?.subject_name);
+    const ob = getSubjectOrder(b?.subject_name);
+    if (oa !== ob) return oa - ob;
+    return String(a?.subject_name || '').localeCompare(String(b?.subject_name || ''));
+  });
+};
+
+// Hindi, Arabic, Computer are excluded from Previous Result columns AND from 3rd Term totals/rank
+const isExcludedMinorSubject = (subjectName: any): boolean => {
+  const n = String(subjectName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return /^(?:hindi|hind|arabic|arab|arbi|computer|comp(?:uter)?\s*(?:app|sc|science)?|cs)\b/.test(n);
+};
+
+
 const fmtNum = (v: any): string => {
   if (v === null || v === undefined || v === '') return '-';
   const n = Number(v);
@@ -227,7 +268,7 @@ export default function ClassResults() {
 
       setSelected({ ...x.exam, kind: 'terminal' });
       setStudents(x.students || []);
-      setSubjects(x.subjects || []);
+      setSubjects(sortSubjectsBySequence(x.subjects || []));
       setTerms(termRes);
     } catch (e: any) {
       Alert.alert('Error', e.message);
@@ -236,16 +277,21 @@ export default function ClassResults() {
 
   const printResult = async () => {
     if (!selected) return;
+    const orderedSubjects = selected.kind === 'terminal' ? sortSubjectsBySequence(subjects) : subjects;
+    const is3rdTerm = selected.kind === 'terminal' && getTermOrder(selected?.exam_name) === 3;
+    const rankedSubjects = is3rdTerm
+      ? orderedSubjects.filter((sub: any) => !isExcludedMinorSubject(sub?.subject_name))
+      : orderedSubjects;
     const heads =
       selected.kind === 'terminal'
-        ? subjects.map(x => `<th>${x.subject_name}<br>F.M.-${Number(x.full_marks)}</th>`).join('')
+        ? orderedSubjects.map(x => `<th>${x.subject_name}<br>F.M.-${Number(x.full_marks)}</th>`).join('')
         : '<th>Marks Obtained</th>';
     // Compute rank for each student based on total marks
     const rankMap: Record<string, number> = {};
     if (selected.kind === 'terminal') {
       const totals = students.map((s: any) => ({
         id: s.student_id || s.registration_no,
-        total: subjects.reduce((a: number, sub: any) => a + (Number(s.marks?.[sub.id]) || 0), 0)
+        total: rankedSubjects.reduce((a: number, sub: any) => a + (Number(s.marks?.[sub.id]) || 0), 0)
       }));
       totals.sort((a: any, b: any) => b.total - a.total);
       let rank = 1;
@@ -258,7 +304,7 @@ export default function ClassResults() {
       .map(
         (x: any, i: number) =>
           `<tr><td>${i + 1}</td><td>${x.registration_no}</td><td class="name">${x.student_name}</td>${selected.kind === 'terminal'
-            ? subjects.map(y => `<td>${x.marks?.[y.id] ?? 'Absent'}</td>`).join('') + `<td><b>${rankMap[x.student_id || x.registration_no] ? `${rankMap[x.student_id || x.registration_no]} / ${students.length}` : '-'}</b></td>`
+            ? orderedSubjects.map(y => `<td>${x.marks?.[y.id] ?? 'Absent'}</td>`).join('') + `<td><b>${rankMap[x.student_id || x.registration_no] ? `${rankMap[x.student_id || x.registration_no]} / ${students.length}` : '-'}</b></td>`
             : `<td>${x.obtained_marks === null ? 'Absent' : Number(x.obtained_marks)}</td>`
           }</tr>`
       )
@@ -279,15 +325,20 @@ export default function ClassResults() {
       const p = f ? (v / f) * 100 : 0;
       return p >= 90 ? 'AA' : p >= 80 ? 'A+' : p >= 70 ? 'A' : p >= 60 ? 'B+' : p >= 50 ? 'B' : p >= 35 ? 'C' : 'D';
     };
-    const total = subjects.reduce((a: any, sub: any) => a + (Number(st.marks?.[sub.id]) || 0), 0);
-    const full = subjects.reduce((a: any, sub: any) => a + Number(sub.full_marks || 0), 0);
+    const orderedSubjects = sortSubjectsBySequence(subjects);
+    const is3rdTerm = getTermOrder(selected?.exam_name) === 3;
+    const scoredSubjects = is3rdTerm
+      ? orderedSubjects.filter((sub: any) => !isExcludedMinorSubject(sub?.subject_name))
+      : orderedSubjects;
+    const total = scoredSubjects.reduce((a: any, sub: any) => a + (Number(st.marks?.[sub.id]) || 0), 0);
+    const full = scoredSubjects.reduce((a: any, sub: any) => a + Number(sub.full_marks || 0), 0);
     const pct = full ? ((total / full) * 100).toFixed(2) : '0.00';
     const photo = st.photo_url ? (String(st.photo_url).startsWith('http') ? st.photo_url : API_BASE + st.photo_url) : '';
     const getWrittenFull = (sub: any) => {
       const sum = Number(sub.theory_marks || 0) + Number(sub.mcq_marks || 0);
       return sum > 0 ? sum : Math.max(0, Number(sub.full_marks || 0) - Number(sub.oral_marks || 0));
     };
-    const rows = subjects
+    const rows = orderedSubjects
       .map((sub: any) => {
         const writtenFull = getWrittenFull(sub).toFixed(2);
         const isAbsentSub = st.marks?.[sub.id] === 'Absent';
@@ -305,7 +356,7 @@ export default function ClassResults() {
     // Compute rank for this student
     const allTotals = students.map((s: any) => ({
       id: s.student_id || s.registration_no,
-      total: subjects.reduce((a: number, sub: any) => a + (Number(s.marks?.[sub.id]) || 0), 0)
+      total: scoredSubjects.reduce((a: number, sub: any) => a + (Number(s.marks?.[sub.id]) || 0), 0)
     }));
     allTotals.sort((a: any, b: any) => b.total - a.total);
     let studentRank = '-';
@@ -314,14 +365,14 @@ export default function ClassResults() {
       if (i > 0 && allTotals[i].total < allTotals[i - 1].total) rk = i + 1;
       if (allTotals[i].id === (st.student_id || st.registration_no)) { studentRank = String(rk); break; }
     }
-    const grandWritten = subjects.reduce((a: number, x: any) => a + getWrittenFull(x), 0);
-    const grandOral = subjects.reduce((a: any, x: any) => a + Number(x.oral_marks || 0), 0);
+    const grandWritten = scoredSubjects.reduce((a: number, x: any) => a + getWrittenFull(x), 0);
+    const grandOral = scoredSubjects.reduce((a: any, x: any) => a + Number(x.oral_marks || 0), 0);
     const overallGrade = grade(total, full);
-    const resultStatus = subjects.some((sub: any) => st.marks?.[sub.id] === 'Absent') ? 'Incomplete' : 'Pass';
+    const resultStatus = scoredSubjects.some((sub: any) => st.marks?.[sub.id] === 'Absent') ? 'Incomplete' : 'Pass';
 
     const prevTermsHtml = terms
       .map((term: any) => {
-        const tSubs: any[] = term.subjects || [];
+        const tSubs: any[] = sortSubjectsBySequence(term.subjects || []).filter((sub: any) => !isExcludedMinorSubject(sub?.subject_name));
         const tStudents: any[] = term.students || [];
         if (!tSubs.length) return '';
 
