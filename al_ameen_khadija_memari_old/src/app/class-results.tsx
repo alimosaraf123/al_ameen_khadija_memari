@@ -277,7 +277,10 @@ export default function ClassResults() {
 
   const printResult = async () => {
     if (!selected) return;
-    const orderedSubjects = selected.kind === 'terminal' ? sortSubjectsBySequence(subjects) : subjects;
+    const isClassV = ['v', '5'].includes(normClass(selected?.class_name));
+    const orderedSubjects = selected.kind === 'terminal'
+      ? sortSubjectsBySequence(subjects).filter((sub: any) => !(isClassV && isExcludedMinorSubject(sub?.subject_name)))
+      : subjects;
     const is3rdTerm = selected.kind === 'terminal' && getTermOrder(selected?.exam_name) === 3;
     const rankedSubjects = is3rdTerm
       ? orderedSubjects.filter((sub: any) => !isExcludedMinorSubject(sub?.subject_name))
@@ -325,7 +328,10 @@ export default function ClassResults() {
       const p = f ? (v / f) * 100 : 0;
       return p >= 90 ? 'AA' : p >= 80 ? 'A+' : p >= 70 ? 'A' : p >= 60 ? 'B+' : p >= 50 ? 'B' : p >= 35 ? 'C' : 'D';
     };
-    const orderedSubjects = sortSubjectsBySequence(subjects);
+    const isClassV = ['v', '5'].includes(normClass(selected?.class_name));
+    const orderedSubjects = sortSubjectsBySequence(subjects).filter(
+      (sub: any) => !(isClassV && isExcludedMinorSubject(sub?.subject_name))
+    );
     const is3rdTerm = getTermOrder(selected?.exam_name) === 3;
     const scoredSubjects = is3rdTerm
       ? orderedSubjects.filter((sub: any) => !isExcludedMinorSubject(sub?.subject_name))
