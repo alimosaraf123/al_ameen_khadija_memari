@@ -48,6 +48,47 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
   const [showLogs, setShowLogs] = useState(false);
   const [logs, setLogs] = useState<any[]>([]);
   const [lastResult, setLastResult] = useState<string>('');
+  const [selectedClass, setSelectedClass] = useState<string>('ALL');
+
+  const normClass = (c: any) =>
+    String(c || '')
+      .trim()
+      .toUpperCase()
+      .replace(/^CLASS\s*[-:]?\s*/, '');
+
+  const availableClasses = Array.from(
+    new Set([
+      ...(dueRows || []).map((r: any) => String(r.class_name || '').trim()).filter(Boolean),
+      ...(sdfLogs || []).map((s: any) => String(s.class_name || '').trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b));
+
+  const matchesClass = (cls: any) => {
+    if (selectedClass === 'ALL') return true;
+    return normClass(cls) === normClass(selectedClass);
+  };
+
+  const eligibleDue = (dueRows || [])
+    .filter((r: any) => matchesClass(r.class_name))
+    .map((r: any) => ({
+      reg_no: String(r.registration_no || ''),
+      student_name: String(r.student_name || 'Student'),
+      phone: String(r.whatsapp || r.phone || ''),
+      due_details: String(r.due_month || 'Pending Fees'),
+      amount: Number(r.total_due || 0),
+    }))
+    .filter((x) => x.phone.replace(/\D+/g, '').length >= 10 && x.amount > 0);
+
+  const eligibleSdf = (sdfLogs || [])
+    .filter((s: any) => s.status !== 'test' && matchesClass(s.class_name) && Number(s.monthly_due || s.sdf_due_amount || 0) >= 100)
+    .map((s: any) => ({
+      reg_no: String(s.reg_no || ''),
+      student_name: String(s.student_name || 'Student'),
+      phone: String(s.father_mobile || s.mother_mobile || s.active_mobile || s.mobile || ''),
+      due_details: 'SDF Due',
+      amount: Number(s.monthly_due || s.sdf_due_amount || 0),
+    }))
+    .filter((x) => x.phone.replace(/\D+/g, '').length >= 10);
 
   const loadStatus = async () => {
     setLoadingStatus(true);
@@ -122,36 +163,16 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
   };
 
   const handleBulkSend = async (type: 'due' | 'sdf') => {
-    const rawItems =
-      type === 'due'
-        ? (dueRows || [])
-            .map((r: any) => ({
-              reg_no: String(r.registration_no || ''),
-              student_name: String(r.student_name || 'Student'),
-              phone: String(r.whatsapp || r.phone || ''),
-              due_details: String(r.due_month || 'Pending Fees'),
-              amount: Number(r.total_due || 0),
-            }))
-            .filter((x) => x.phone.replace(/\D+/g, '').length >= 10 && x.amount > 0)
-        : (sdfLogs || [])
-            .filter((s: any) => s.status !== 'test' && Number(s.monthly_due || s.sdf_due_amount || 0) >= 100)
-            .map((s: any) => ({
-              reg_no: String(s.reg_no || ''),
-              student_name: String(s.student_name || 'Student'),
-              phone: String(s.father_mobile || s.mother_mobile || s.active_mobile || s.mobile || ''),
-              due_details: 'SDF Due',
-              amount: Number(s.monthly_due || s.sdf_due_amount || 0),
-            }))
-            .filter((x) => x.phone.replace(/\D+/g, '').length >= 10);
+    const rawItems = type === 'due' ? eligibleDue : eligibleSdf;
 
     if (!rawItems.length) {
-      notify('No Recipients', `No valid ${type.toUpperCase()} recipients with 10-digit WhatsApp numbers found.`);
+      notify('No Recipients', `No valid ${type.toUpperCase()} recipients found for ${selectedClass === 'ALL' ? 'All Classes' : selectedClass}.`);
       return;
     }
 
     const approxCost = Math.round(rawItems.length * 0.14);
     const ok = await confirmAction(
-      `Send Bulk ${type === 'sdf' ? 'SDF' : 'Monthly Due'} WhatsApp?`,
+      `Send Bulk ${type === 'sdf' ? 'SDF' : 'Monthly Due'} WhatsApp (${selectedClass === 'ALL' ? 'All Classes' : `Class ${selectedClass}`})?`,
       `Total recipients: ${rawItems.length}\nEstimated Meta cost: ~₹${approxCost}\nEach message includes BOTH English & Bengali.`
     );
     if (!ok) return;
@@ -204,7 +225,7 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
             {sendingBulk === 'due' ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
-              <Text style={ws.btnText}>📤 Send Bulk Due ({dueRows.length})</Text>
+              <Text style={ws.btnText}>📤 Send Bulk Due ({eligibleDue.length})</Text>
             )}
           </TouchableOpacity>
           <TouchableOpacity
@@ -215,7 +236,7 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
             {sendingBulk === 'sdf' ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
-              <Text style={ws.btnText}>📤 Send Bulk SDF</Text>
+              <Text style={ws.btnText}>📤 Send Bulk SDF ({eligibleSdf.length})</Text>
             )}
           </TouchableOpacity>
           <TouchableOpacity
@@ -253,6 +274,33 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
           </Text>
         </View>
       </View>
+
+      {availableClasses.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, alignItems: 'center' }}>
+          <Text style={{ fontSize: 12, fontWeight: '800', color: '#14532d', marginRight: 2 }}>Class Filter:</Text>
+          {['ALL', ...availableClasses].map((cls) => {
+            const active = selectedClass === cls;
+            return (
+              <TouchableOpacity
+                key={cls}
+                onPress={() => setSelectedClass(cls)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 6,
+                  backgroundColor: active ? '#14532d' : '#dcfce7',
+                  borderWidth: 1,
+                  borderColor: active ? '#14532d' : '#86efac',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#ffffff' : '#14532d' }}>
+                  {cls === 'ALL' ? 'All Classes' : cls}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
       {lastResult ? <Text style={ws.resultText}>{lastResult}</Text> : null}
 
