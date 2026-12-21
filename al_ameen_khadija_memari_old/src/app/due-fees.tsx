@@ -18,6 +18,7 @@ import { router } from 'expo-router';
 import AcademyHeader from '../components/AcademyHeader';
 import ScrollNavigationButtons from '../components/ScrollNavigationButtons';
 import DatePickerField from '../components/DatePickerField';
+import WhatsAppBulkPanel from '../components/WhatsAppBulkPanel';
 import { api, getApiBase } from '../lib/api';
 import { getToken, getUser } from '../lib/auth';
 import { isHostelFeesBlockedUser } from '../lib/routeAccess';
@@ -1642,6 +1643,8 @@ export default function DueFeesScreen() {
             </View>
           )}
         </View>
+
+        <WhatsAppBulkPanel dueRows={filteredRows} sdfLogs={reminderData?.sdfLogs || []} />
 
         {/* Table Content Card */}
         <View style={styles.tableCard}>
