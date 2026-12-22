@@ -453,7 +453,7 @@ async function syncEligibleSdfStudents({ cycleMonth, minAmount } = {}) {
               s.guardian_mobile,
               COALESCE((SELECT SUM(CASE WHEN t.transaction_type='deposit' THEN t.amount ELSE 0 END) FROM student_deposit_transactions t WHERE t.student_id=s.id),0) AS dep,
               COALESCE((SELECT SUM(CASE WHEN t.transaction_type='expense' THEN t.amount ELSE 0 END) FROM student_deposit_transactions t WHERE t.student_id=s.id),0) AS exp,
-              COALESCE((SELECT SUM(d.amount) FROM student_dues d WHERE d.student_id=s.id AND d.status='due' AND d.amount>0 AND (d.session_name IS NOT NULL OR d.due_title ~* 's\\.?d\\.?f|student development fund|bus fare|admission fee|registration fee')),0) AS sdf_dues
+              COALESCE((SELECT SUM(d.amount) FROM student_dues d WHERE d.student_id=s.id AND d.status='due' AND d.amount>0 AND (d.session_name IS NOT NULL OR d.due_title ~* 's\\.?d\\.?f|student development fund|bus fare|admission fee|registration fee') AND NOT (d.due_title ILIKE 'Bus fare for the third-semester examination.' AND EXISTS (SELECT 1 FROM student_dues d2 WHERE d2.student_id=d.student_id AND d2.due_title ILIKE 'Bus fare for the 3rd semester examination' AND d2.amount=d.amount AND d2.due_date IS NOT DISTINCT FROM d.due_date))),0) AS sdf_dues
        FROM students s
        LEFT JOIN student_guardian_contacts c ON c.student_id = s.id
        WHERE s.is_active = TRUE
@@ -538,7 +538,7 @@ async function queueSdfTestCall({ mobile, regNo, studentName, sdfDueAmount, upda
               s.guardian_mobile,
               COALESCE((SELECT SUM(CASE WHEN t.transaction_type='deposit' THEN t.amount ELSE 0 END) FROM student_deposit_transactions t WHERE t.student_id=s.id),0) AS dep,
               COALESCE((SELECT SUM(CASE WHEN t.transaction_type='expense' THEN t.amount ELSE 0 END) FROM student_deposit_transactions t WHERE t.student_id=s.id),0) AS exp,
-              COALESCE((SELECT SUM(d.amount) FROM student_dues d WHERE d.student_id=s.id AND d.status='due' AND d.amount>0 AND (d.session_name IS NOT NULL OR d.due_title ~* 's\\.?d\\.?f|student development fund|bus fare|admission fee|registration fee')),0) AS sdf_dues
+              COALESCE((SELECT SUM(d.amount) FROM student_dues d WHERE d.student_id=s.id AND d.status='due' AND d.amount>0 AND (d.session_name IS NOT NULL OR d.due_title ~* 's\\.?d\\.?f|student development fund|bus fare|admission fee|registration fee') AND NOT (d.due_title ILIKE 'Bus fare for the third-semester examination.' AND EXISTS (SELECT 1 FROM student_dues d2 WHERE d2.student_id=d.student_id AND d2.due_title ILIKE 'Bus fare for the 3rd semester examination' AND d2.amount=d.amount AND d2.due_date IS NOT DISTINCT FROM d.due_date))),0) AS sdf_dues
        FROM students s
        LEFT JOIN student_guardian_contacts c ON c.student_id = s.id
        WHERE TRIM(s.registration_no) = $1 LIMIT 1`,
