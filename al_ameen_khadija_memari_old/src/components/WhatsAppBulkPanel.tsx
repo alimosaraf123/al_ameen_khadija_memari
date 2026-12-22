@@ -49,6 +49,15 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
   const [logs, setLogs] = useState<any[]>([]);
   const [lastResult, setLastResult] = useState<string>('');
   const [selectedClass, setSelectedClass] = useState<string>('ALL');
+  const [showNotice, setShowNotice] = useState(false);
+  const [noticeAudience, setNoticeAudience] = useState<'new_2027' | 'all' | 'class' | 'custom'>('new_2027');
+  const [noticeClass, setNoticeClass] = useState('IX');
+  const [noticeSession, setNoticeSession] = useState('');
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeMessage, setNoticeMessage] = useState('');
+  const [noticeCustomPhones, setNoticeCustomPhones] = useState('');
+  const [noticeCount, setNoticeCount] = useState<number | null>(null);
+  const [sendingNotice, setSendingNotice] = useState(false);
 
   const normClass = (c: any) =>
     String(c || '')
@@ -199,6 +208,69 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
   const tplList: any[] = status?.templates || [];
   const dueTpl = tplList.find((t) => t.name === 'due_fee_reminder');
   const sdfTpl = tplList.find((t) => t.name === 'sdf_due_reminder');
+  const noticeTpl = tplList.find((t) => t.name === 'general_notice');
+
+  const checkNoticeCount = async () => {
+    if (noticeAudience === 'custom') {
+      const n = noticeCustomPhones.split(/[\s,;]+/).filter((p) => p.replace(/\D+/g, '').length >= 10).length;
+      setNoticeCount(n);
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ audience: noticeAudience });
+      if (noticeAudience === 'class' && noticeClass) params.set('class_name', noticeClass);
+      if (noticeSession && noticeAudience !== 'new_2027') params.set('session', noticeSession);
+      const res = await api(`/api/whatsapp/recipients?${params.toString()}`);
+      if (res?.success) setNoticeCount(Number(res.count || 0));
+    } catch {
+      setNoticeCount(null);
+    }
+  };
+
+  const handleSendNotice = async () => {
+    if (!noticeTitle.trim() || !noticeMessage.trim()) {
+      notify('Required', 'Please enter both Title and Message.');
+      return;
+    }
+    const label =
+      noticeAudience === 'new_2027'
+        ? '2027-2027 New Admissions'
+        : noticeAudience === 'all'
+          ? 'All Active Students'
+          : noticeAudience === 'class'
+            ? `Class ${noticeClass}${noticeSession ? ` (${noticeSession})` : ''}`
+            : 'Custom Numbers';
+    const ok = await confirmAction(
+      `Send General WhatsApp Notice?`,
+      `Audience: ${label}\nTitle: ${noticeTitle.trim()}\nEstimated cost: ~₹0.14 per message.`
+    );
+    if (!ok) return;
+
+    setSendingNotice(true);
+    setLastResult('');
+    try {
+      const res = await api('/api/whatsapp/send-notice', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: noticeTitle.trim(),
+          message: noticeMessage.trim(),
+          audience: noticeAudience,
+          class_name: noticeClass,
+          session: noticeSession,
+          custom_phones: noticeCustomPhones,
+        }),
+      });
+      const msg = `General Notice Sent: ${res.sent || 0} | Failed: ${res.failed || 0} | Total: ${res.total || 0}`;
+      setLastResult(msg);
+      notify('General WhatsApp Complete', msg);
+      await loadStatus();
+      if (showLogs) await loadLogs();
+    } catch (err: any) {
+      notify('Send Failed', err?.message || 'Could not send general WhatsApp notice.');
+    } finally {
+      setSendingNotice(false);
+    }
+  };
 
   return (
     <View style={ws.card}>
@@ -240,6 +312,16 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
             )}
           </TouchableOpacity>
           <TouchableOpacity
+            onPress={() => {
+              const next = !showNotice;
+              setShowNotice(next);
+              if (next) void checkNoticeCount();
+            }}
+            style={[ws.btn, { backgroundColor: '#2563eb' }]}
+          >
+            <Text style={ws.btnText}>{showNotice ? '▲ Hide Notice' : '📢 General Notice'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={async () => {
               const next = !showLogs;
               setShowLogs(next);
@@ -266,6 +348,11 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
         <View style={[ws.badge, { backgroundColor: sdfTpl?.status === 'APPROVED' ? '#dcfce7' : '#fef3c7' }]}>
           <Text style={[ws.badgeText, { color: sdfTpl?.status === 'APPROVED' ? '#166534' : '#92400e' }]}>
             sdf_due_reminder: {sdfTpl?.status || 'NOT CREATED'}
+          </Text>
+        </View>
+        <View style={[ws.badge, { backgroundColor: noticeTpl?.status === 'APPROVED' ? '#dcfce7' : '#fef3c7' }]}>
+          <Text style={[ws.badgeText, { color: noticeTpl?.status === 'APPROVED' ? '#166534' : '#92400e' }]}>
+            general_notice: {noticeTpl?.status || 'NOT CREATED'}
           </Text>
         </View>
         <View style={[ws.badge, { backgroundColor: '#e0f2fe' }]}>
@@ -326,6 +413,97 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
           {sendingTest ? <ActivityIndicator size="small" color="#fff" /> : <Text style={ws.btnText}>Test WA</Text>}
         </TouchableOpacity>
       </View>
+
+      {showNotice && (
+        <View style={{ marginTop: 12, padding: 12, backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#93c5fd', borderRadius: 10, gap: 8 }}>
+          <Text style={{ fontSize: 14, fontWeight: '900', color: '#1e3a8a' }}>
+            📢 Send General WhatsApp Notice (বাংলা / English)
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {([
+              ['new_2027', '2027-2027 New Admissions'],
+              ['all', 'All Active'],
+              ['class', 'Class-wise'],
+              ['custom', 'Custom Numbers'],
+            ] as const).map(([key, label]) => (
+              <TouchableOpacity
+                key={key}
+                onPress={() => {
+                  setNoticeAudience(key);
+                  setNoticeCount(null);
+                }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 6,
+                  backgroundColor: noticeAudience === key ? '#1d4ed8' : '#dbeafe',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: noticeAudience === key ? '#fff' : '#1e3a8a' }}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity onPress={checkNoticeCount} style={[ws.btn, { backgroundColor: '#475569', paddingVertical: 5 }]}>
+              <Text style={ws.btnText}>Count{noticeCount !== null ? `: ${noticeCount}` : ''}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {noticeAudience === 'class' && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <TextInput
+                value={noticeClass}
+                onChangeText={setNoticeClass}
+                placeholder="Class (e.g. X, IX, XI-Sc.)"
+                style={[ws.testInput, { width: 170, borderColor: '#93c5fd' }]}
+              />
+              <TextInput
+                value={noticeSession}
+                onChangeText={setNoticeSession}
+                placeholder="Session optional (e.g. 2027-2028)"
+                style={[ws.testInput, { width: 220, borderColor: '#93c5fd' }]}
+              />
+            </View>
+          )}
+
+          {noticeAudience === 'custom' && (
+            <TextInput
+              value={noticeCustomPhones}
+              onChangeText={setNoticeCustomPhones}
+              placeholder="Enter 10-digit numbers separated by comma or newline"
+              multiline
+              style={[ws.testInput, { width: '100%', minHeight: 54, borderColor: '#93c5fd' }]}
+            />
+          )}
+
+          <TextInput
+            value={noticeTitle}
+            onChangeText={setNoticeTitle}
+            placeholder="Title / শিরোনাম (e.g. 2027 New Admission Reporting Date)"
+            style={[ws.testInput, { width: '100%', borderColor: '#93c5fd' }]}
+          />
+          <TextInput
+            value={noticeMessage}
+            onChangeText={setNoticeMessage}
+            placeholder="Message / বার্তা (বাংলা বা ইংরেজিতে লিখুন — মিশনে আসার তারিখ ও কী কী আনতে হবে...)"
+            multiline
+            style={[ws.testInput, { width: '100%', minHeight: 80, borderColor: '#93c5fd', textAlignVertical: 'top' }]}
+          />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <TouchableOpacity
+              disabled={sendingNotice}
+              onPress={handleSendNotice}
+              style={[ws.btn, { backgroundColor: '#1d4ed8', paddingHorizontal: 18, paddingVertical: 10 }, sendingNotice && { opacity: 0.6 }]}
+            >
+              {sendingNotice ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Text style={ws.btnText}>📤 Send General WhatsApp</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {showLogs && (
         <ScrollView horizontal style={{ marginTop: 10 }}>

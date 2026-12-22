@@ -159,6 +159,141 @@ router.post('/send-bulk', auth, roles, asyncHandler(async (req, res) => {
   res.json({ success: true, total: items.length, sent, failed, results });
 }));
 
+router.get('/recipients', auth, roles, asyncHandler(async (req, res) => {
+  const audience = String(req.query.audience || 'all').toLowerCase();
+  const className = String(req.query.class_name || '').trim();
+  const session = String(req.query.session || '').trim();
+
+  const where = ['s.is_active = TRUE'];
+  const args = [];
+
+  if (audience === 'new_2027') {
+    where.push(`s.session_from::text = '2027' AND s.session_to::text = '2027' AND s.admission_date >= '2026-11-01'`);
+  } else if (audience === 'class' && className) {
+    args.push(className);
+    where.push(`regexp_replace(lower(trim(s.class_name)), '^class\\s*[-:]?\\s*', '') = regexp_replace(lower(trim($${args.length})), '^class\\s*[-:]?\\s*', '')`);
+  }
+
+  if (session && audience !== 'new_2027') {
+    args.push(session);
+    where.push(`(s.session_from::text || '-' || s.session_to::text) = $${args.length}`);
+  }
+
+  const r = await pool.query(
+    `SELECT s.id, s.registration_no AS reg_no, s.student_name, s.class_name,
+            s.session_from, s.session_to,
+            COALESCE(NULLIF(TRIM(s.whatsapp_number), ''), NULLIF(TRIM(s.mobile_number), ''), NULLIF(TRIM(c.father_mobile), ''), NULLIF(TRIM(c.mother_mobile), ''), '') AS phone
+     FROM students s
+     LEFT JOIN student_guardian_contacts c ON c.student_id = s.id
+     WHERE ${where.join(' AND ')}
+     ORDER BY s.class_name, s.student_name`,
+    args
+  );
+
+  const recipients = r.rows
+    .map((x) => ({
+      reg_no: x.reg_no,
+      student_name: x.student_name,
+      class_name: x.class_name,
+      session: x.session_from && x.session_to ? `${x.session_from}-${x.session_to}` : '',
+      phone: whatsapp.normalizeWhatsAppPhone(x.phone),
+    }))
+    .filter((x) => x.phone);
+
+  res.json({ success: true, count: recipients.length, recipients });
+}));
+
+router.post('/send-notice', auth, roles, asyncHandler(async (req, res) => {
+  await schemaReady;
+  const { title, message, audience = 'all', class_name = '', session = '', custom_phones = '' } = req.body || {};
+  const cleanTitle = String(title || '').trim();
+  const cleanMessage = String(message || '').trim();
+  if (!cleanTitle || !cleanMessage) {
+    return res.status(400).json({ success: false, message: 'Title and message are required.' });
+  }
+
+  let targets = [];
+  if (audience === 'custom') {
+    const rawList = String(custom_phones || '').split(/[\s,;]+/).map((p) => p.trim()).filter(Boolean);
+    targets = Array.from(new Set(rawList.map((p) => whatsapp.normalizeWhatsAppPhone(p)).filter(Boolean))).map((phone) => ({
+      reg_no: 'CUSTOM',
+      student_name: 'Guardian',
+      phone,
+    }));
+  } else {
+    const where = ['s.is_active = TRUE'];
+    const args = [];
+    if (audience === 'new_2027') {
+      where.push(`s.session_from::text = '2027' AND s.session_to::text = '2027' AND s.admission_date >= '2026-11-01'`);
+    } else if (audience === 'class' && class_name) {
+      args.push(String(class_name).trim());
+      where.push(`regexp_replace(lower(trim(s.class_name)), '^class\\s*[-:]?\\s*', '') = regexp_replace(lower(trim($${args.length})), '^class\\s*[-:]?\\s*', '')`);
+    }
+    if (session && audience !== 'new_2027') {
+      args.push(String(session).trim());
+      where.push(`(s.session_from::text || '-' || s.session_to::text) = $${args.length}`);
+    }
+    const r = await pool.query(
+      `SELECT s.registration_no AS reg_no, s.student_name,
+              COALESCE(NULLIF(TRIM(s.whatsapp_number), ''), NULLIF(TRIM(s.mobile_number), ''), NULLIF(TRIM(c.father_mobile), ''), NULLIF(TRIM(c.mother_mobile), ''), '') AS phone
+       FROM students s
+       LEFT JOIN student_guardian_contacts c ON c.student_id = s.id
+       WHERE ${where.join(' AND ')}
+       ORDER BY s.class_name, s.student_name`,
+      args
+    );
+    const seen = new Set();
+    for (const x of r.rows) {
+      const phone = whatsapp.normalizeWhatsAppPhone(x.phone);
+      if (!phone || seen.has(phone)) continue;
+      seen.add(phone);
+      targets.push({ reg_no: x.reg_no, student_name: x.student_name, phone });
+    }
+  }
+
+  if (!targets.length) {
+    return res.status(400).json({ success: false, message: 'No valid WhatsApp recipients found for the selected audience.' });
+  }
+
+  const sentBy = req.user?.username || req.user?.name || String(req.user?.userId || 'admin');
+  let sent = 0;
+  let failed = 0;
+  const results = [];
+
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    try {
+      const resp = await whatsapp.sendGeneralNoticeTemplate({
+        to: t.phone,
+        title: cleanTitle,
+        message: cleanMessage,
+      });
+      const waId = resp?.messages?.[0]?.id || null;
+      await pool.query(
+        `INSERT INTO whatsapp_reminder_logs(reminder_type, reg_no, student_name, phone, due_details, amount, template_name, wa_message_id, status, sent_by)
+         VALUES('notice',$1,$2,$3,$4,0,'general_notice',$5,'sent',$6)`,
+        [t.reg_no, t.student_name, t.phone, cleanTitle, waId, sentBy]
+      );
+      sent++;
+      results.push({ reg_no: t.reg_no, student_name: t.student_name, phone: t.phone, status: 'sent', wa_message_id: waId });
+    } catch (err) {
+      await pool.query(
+        `INSERT INTO whatsapp_reminder_logs(reminder_type, reg_no, student_name, phone, due_details, amount, template_name, status, error_message, sent_by)
+         VALUES('notice',$1,$2,$3,$4,0,'general_notice','failed',$5,$6)`,
+        [t.reg_no, t.student_name, t.phone, cleanTitle, err.message, sentBy]
+      );
+      failed++;
+      results.push({ reg_no: t.reg_no, student_name: t.student_name, phone: t.phone, status: 'failed', error: err.message });
+    }
+
+    if (i < targets.length - 1) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  }
+
+  res.json({ success: true, total: targets.length, sent, failed, results });
+}));
+
 router.get('/logs', auth, roles, asyncHandler(async (req, res) => {
   await schemaReady;
   const limit = Math.min(300, Math.max(10, Number(req.query.limit || 100)));

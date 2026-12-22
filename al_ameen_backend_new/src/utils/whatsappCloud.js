@@ -112,6 +112,18 @@ async function sendSdfDueReminderTemplate({ to, regNo, studentName, sdfAmount, t
   });
 }
 
+async function sendGeneralNoticeTemplate({ to, title, message, templateName = 'general_notice', languageCode = 'en' }) {
+  return sendTemplateMessage({
+    to,
+    templateName,
+    languageCode,
+    bodyParams: [
+      String(title || 'Notice').replace(/\s*\n\s*/g, ' ').trim().slice(0, 120),
+      String(message || '').replace(/\r?\n/g, ' | ').trim().slice(0, 900),
+    ],
+  });
+}
+
 async function listTemplates() {
   const cfg = getWhatsAppConfig();
   if (!cfg.businessAccountId) throw new Error('Missing WHATSAPP_BUSINESS_ACCOUNT_ID');
@@ -166,6 +178,26 @@ const DEFAULT_BILINGUAL_TEMPLATES = [
       },
     ],
   },
+  {
+    name: 'general_notice',
+    category: 'UTILITY',
+    language: 'en',
+    components: [
+      {
+        type: 'BODY',
+        text:
+          'Assalamu Alaikum Dear Guardian,\n' +
+          'Al-Ameen Mission Academy, Memari\n\n' +
+          '*{{1}}*\n' +
+          '{{2}}\n\n' +
+          'Thank you.\n' +
+          '- Al-Ameen Mission Academy, Memari',
+        example: {
+          body_text: [['Important Notice (2027 Session)', 'Reporting date is 2nd January 2027 at 10 AM. Please bring original documents and bedding items.']],
+        },
+      },
+    ],
+  },
 ];
 
 async function ensureDefaultTemplates() {
@@ -200,6 +232,7 @@ module.exports = {
   sendTemplateMessage,
   sendDueFeeReminderTemplate,
   sendSdfDueReminderTemplate,
+  sendGeneralNoticeTemplate,
   listTemplates,
   ensureDefaultTemplates,
   DEFAULT_BILINGUAL_TEMPLATES,
