@@ -18,7 +18,7 @@ type Group = 'v_x' | 'xi_xii' | 'coaching';
 type Cell = { subject?: string; teacher_id?: string; teacher_name?: string };
 const GROUPS: [Group, string][] = [['v_x', 'Class V-X'], ['xi_xii', 'Class XI-XII'], ['coaching', 'Coaching']];
 const CFG = {
-  v_x: { rows: ['V', 'VI', 'VII', 'VIII', 'IX', 'XA', 'XB'], subjects: ['Arabic', 'Art', 'Beng', 'Bio', 'Chem', 'Comp', 'Eng', 'Eng-I', 'Eng-II', 'Geo', 'Hind', 'Hist', 'L.Sc', 'Math', 'P.Sc', 'Phy', 'Sci'], periods: [['1st', '10:00-10:40'], ['2nd', '10:40-11:20'], ['3rd', '11:20-12:00'], ['4th', '12:00-12:40'], ['Tiffin', '12:40-1:40'], ['5th', '1:40-2:20'], ['6th', '2:20-3:00'], ['7th', '3:00-3:40']] },
+  v_x: { rows: ['V', 'VI', 'VII', 'VIII', 'IX', 'X-Old', 'X-New'], subjects: ['Arabic', 'Art', 'Beng', 'Bio', 'Chem', 'Comp', 'Eng', 'Eng-I', 'Eng-II', 'Geo', 'Hind', 'Hist', 'L.Sc', 'Math', 'P.Sc', 'Phy', 'Sci'], periods: [['1st', '10:00-10:40'], ['2nd', '10:40-11:20'], ['3rd', '11:20-12:00'], ['4th', '12:00-12:40'], ['Tiffin', '12:40-1:40'], ['5th', '1:40-2:20'], ['6th', '2:20-3:00'], ['7th', '3:00-3:40']] },
   xi_xii: { rows: ['XI-A', 'XI-B', 'XII-A', 'XII-B'], subjects: ['Phy', 'Chem', 'Math', 'Bio', 'Beng', 'Eng'], periods: [['1st', '6:30-7:30'], ['2nd', '7:30-8:30'], ['3rd', '8:30-9:30'], ['4th', '10:00-11:00'], ['5th', '11:00-12:00'], ['6th', '12:00-1:00']] }
 } as const;
 const ALL_SUBJECTS = ['Arabic', 'Art', 'Beng', 'Bio', 'Chem', 'Comp', 'Eng', 'Eng-I', 'Eng-II', 'Geo', 'Hind', 'Hist', 'L.Sc', 'Math', 'P.Sc', 'Phy', 'Sci'];
@@ -360,9 +360,26 @@ export default function Routines() {
   function applyConfig() {
     if (!canEdit) { Alert.alert('Permission Denied', 'You have view-only access to routines.'); return; }
     if (academic) {
-      const rr = rowDraft.split(',').map(x => x.trim()).filter(Boolean), pp = periodDraft.split(/\n+/).map(x => x.split('|').map(y => y.trim())).filter(x => x[0] && x[1]);
-      if (!rr.length || !pp.length) return Alert.alert('Required', 'Enter classes and periods. Use Period|Time on each line.');
-      setRows(rr); setPeriods(pp);
+      const rr = rowDraft.split(',').map(x => x.trim()).filter(Boolean),
+        pp = periodDraft.split(/\n+/).map(x => x.split(/[|,]/).map(y => y.trim())).filter(x => x[0] && x[1]);
+      if (!rr.length) return Alert.alert('Required', 'Enter at least one class name.');
+      if (!pp.length && !periods.length) return Alert.alert('Required', 'Enter classes and periods. Use Period|Time on each line.');
+      const nextPeriods = pp.length ? pp : periods;
+      // Preserve existing cell assignments when a class row is renamed in-place (e.g. XA -> X-Old, XB -> X-New)
+      if (rr.length === rows.length && rr.some((name, idx) => name !== rows[idx])) {
+        const nextCells: Record<string, Cell> = {};
+        const renameMap = new Map<string, string>();
+        rows.forEach((oldName, idx) => { renameMap.set(oldName, rr[idx]); });
+        for (const [key, val] of Object.entries(cells)) {
+          const [clsPart, ...rest] = key.split('|');
+          const mappedCls = renameMap.get(clsPart) || clsPart;
+          nextCells[[mappedCls, ...rest].join('|')] = val;
+        }
+        setCells(nextCells);
+      }
+      setRows(rr);
+      setPeriods(nextPeriods);
+      if (Platform.OS === 'web') window.alert('Classes updated! Now click Save/Publish to save the routine.');
     } else {
       const rr = roomDraft.split(',').map(x => x.trim()).filter(Boolean),
         tt = timeDraft.split(/\n+/).map(x => x.replace(/[–—]/g, '-').trim()).filter(Boolean);
