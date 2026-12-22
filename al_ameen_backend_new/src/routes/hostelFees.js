@@ -127,7 +127,13 @@ async function fetchPortalHostelFees(targetYear = '2026') {
   }
 
   const yrNum = parseInt(String(targetYear).replace(/\D/g, '').slice(0, 4), 10) || new Date().getFullYear();
-  const validSessions = new Set([`${yrNum}-${yrNum}`, `${yrNum}-${yrNum + 1}`]);
+  // Include both current year sessions AND next year sessions (so Dec 2026 fetches 2027-2027 & 2027-2028 too)
+  const validSessions = new Set([
+    `${yrNum}-${yrNum}`,
+    `${yrNum}-${yrNum + 1}`,
+    `${yrNum + 1}-${yrNum + 1}`,
+    `${yrNum + 1}-${yrNum + 2}`
+  ]);
   const targetClassSet = new Set(TARGET_CLASS_IDS);
 
   const sessIds = [];
@@ -193,8 +199,11 @@ async function fetchPortalHostelFees(targetYear = '2026') {
     const admType = getTdByClass(tr, 'admission_type');
     const rawFees = getTdByClass(tr, 'current_hostel_charge');
     const hostelFees = Number(String(rawFees).replace(/[^0-9.]/g, '')) || 0;
+    const rawSess = getTdByClass(tr, 'session_id') || getTdByClass(tr, 'session') || '';
     const isRomanVToIX = ['V', 'VI', 'VII', 'VIII', 'IX'].includes(cls);
-    const sessionLabel = isRomanVToIX ? `${yrNum}-${yrNum}` : `${yrNum}-${yrNum + 1}`;
+    const sessionLabel = /20\d{2}\s*-\s*20\d{2}/.test(rawSess)
+      ? rawSess.match(/20\d{2}\s*-\s*20\d{2}/)[0].replace(/\s+/g, '')
+      : (isRomanVToIX ? `${yrNum}-${yrNum}` : `${yrNum}-${yrNum + 1}`);
 
     dedup.set(reg.toLowerCase(), {
       registration_no: reg,
