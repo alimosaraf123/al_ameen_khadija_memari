@@ -320,7 +320,7 @@ const DOCUMENT_SLOTS = [
 
 const columns: [string, string, number][] = [
   ['serial', 'S.L', 45], ['photo', 'Photo', 66], ['registration_no', 'Reg.', 95],
-  ['student_name', 'Name', 185], ['class_name', 'Class', 65], ['monthly_fees', 'Fees', 85],
+  ['student_name', 'Name', 185], ['class_name', 'Class', 115], ['monthly_fees', 'Fees', 85],
   ['mobile_number', 'Mobile', 125], ['whatsapp_number', 'WhatsApp', 125], ['room_name', 'Room No.', 105], ['is_active', 'Status', 90], ['action', 'Action', 195],
 ];
 
@@ -908,6 +908,25 @@ export default function StudentDirectory({
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Documents for ' + student.student_name} style={[s.action, s.documents]} onPress={() => openDocuments(student)}><Text style={s.documentIcon}>{String.fromCodePoint(0x1F4C4)}</Text></TouchableOpacity>
                 {student.is_active && allowDeactivate && <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Mark ${student.student_name} as dropout`} style={[s.action, s.remove]} onPress={() => onDeactivate(student)}><Text style={{ color: '#fff' }}>-</Text></TouchableOpacity>}
               </View> : key === 'is_active' ? (() => { const lbl = studentStatusLabel(student); const clr = lbl === 'Active' ? '#166534' : lbl === 'Passout' ? '#1d4ed8' : '#b91c1c'; return <Text style={{ color: clr, fontWeight: '700' }}>{lbl}</Text>; })()
+                : key === 'class_name' ? (() => {
+                  const cls = String(student.class_name ?? '-').trim();
+                  const norm = cls.toUpperCase().replace(/^CLASS\s*[-:]?\s*/, '');
+                  const sess = studentSession(student);
+                  if ((norm === 'X' || norm === '10') && sess) {
+                    const isNewBatch = sess.startsWith('2027');
+                    return (
+                      <View>
+                        <Text selectable style={[s.cellText, { fontWeight: '800', color: isNewBatch ? '#1d4ed8' : '#0f172a' }]}>
+                          {cls}
+                        </Text>
+                        <Text selectable style={{ fontSize: 11, fontWeight: '700', color: isNewBatch ? '#2563eb' : '#64748b' }}>
+                          {sess}
+                        </Text>
+                      </View>
+                    );
+                  }
+                  return <Text selectable style={s.cellText}>{cls}</Text>;
+                })()
                 : <Text selectable style={[s.cellText, ['registration_no', 'monthly_fees', 'mobile_number', 'whatsapp_number', 'room_name'].includes(key) && s.numberText]}>{String(student[key] ?? '-')}</Text>}
             </View>)}
           </View>)}
