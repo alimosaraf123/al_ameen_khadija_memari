@@ -139,14 +139,14 @@ const DEFAULT_BILINGUAL_TEMPLATES = [
       {
         type: 'BODY',
         text:
-          'Assalamu Alaikum Dear Guardian,\n' +
+          'Assalamu Alaikum, Dear Guardian,\n' +
           'Fees due reminder from Al-Ameen Mission Academy, Memari.\n' +
           'Reg No: {{1}}\n' +
           'Student: {{2}}\n' +
           'Due: {{3}}\n' +
           'Amount: Rs. {{4}}\n' +
           'Please pay at the earliest. Ignore if already paid.\n\n' +
-          'আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান,\n' +
+          'আসসালামু আলাইকুম, ডিয়ার গার্ডিয়ান,\n' +
           'রেজিস্ট্রেশন নম্বর {{1}}, {{2}} এর {{3}} বাবদ {{4}} টাকা বাকি আছে। অনুগ্রহ করে দ্রুত পরিশোধ করুন। অর্থ পরিশোধ করা থাকলে বার্তাটি উপেক্ষা করুন।\n' +
           '- Al-Ameen Mission Academy, Memari',
         example: {
@@ -163,13 +163,13 @@ const DEFAULT_BILINGUAL_TEMPLATES = [
       {
         type: 'BODY',
         text:
-          'Assalamu Alaikum Dear Guardian,\n' +
+          'Assalamu Alaikum, Dear Guardian,\n' +
           'SDF (Student Deposit Fund) due reminder from Al-Ameen Mission Academy, Memari.\n' +
           'Reg No: {{1}}\n' +
           'Student: {{2}}\n' +
           'SDF Due Amount: Rs. {{3}}\n' +
           'Please deposit in CASH at office (not online). Ignore if already paid.\n\n' +
-          'আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান,\n' +
+          'আসসালামু আলাইকুম, ডিয়ার গার্ডিয়ান,\n' +
           'রেজিস্ট্রেশন নম্বর {{1}}, {{2}} এর এসডিএফ ফান্ডে {{3}} টাকা বাকি আছে। অনুগ্রহ করে অফিসে নগদ জমা করুন (অনলাইনে নয়)। অর্থ পরিশোধ করা থাকলে বার্তাটি উপেক্ষা করুন।\n' +
           '- Al-Ameen Mission Academy, Memari',
         example: {
@@ -186,7 +186,7 @@ const DEFAULT_BILINGUAL_TEMPLATES = [
       {
         type: 'BODY',
         text:
-          'Assalamu Alaikum Dear Guardian,\n' +
+          'Assalamu Alaikum, Dear Guardian,\n' +
           'Al-Ameen Mission Academy, Memari\n\n' +
           '*{{1}}*\n' +
           '{{2}}\n\n' +

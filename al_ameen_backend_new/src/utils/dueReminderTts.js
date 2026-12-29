@@ -96,7 +96,7 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
     .map((m) => monthToBengali(m));
   const hasMonthlyMonths = mDue >= 2000 && months.length > 0;
 
-  const prefix = `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর`;
+  const prefix = `আসসালামু আলাইকুম, ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর`;
 
   // Case 1: Both monthly (2000+) and admission due
   if (hasMonthlyMonths && hasAdmission) {
@@ -146,7 +146,7 @@ function buildDueReminderText({ regNo, studentName, dueMonthsText, year, monthly
 function buildSdfReminderText({ regNo, studentName, sdfDueAmount }) {
   const cleanName = toTitleCase(studentName);
   const amount = Math.round(Number(sdfDueAmount || 0));
-  return `আসসালামু আলাইকুম ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা নগদ জমা করে দিন, অনলাইনে নয়। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
+  return `আসসালামু আলাইকুম, ডিয়ার গার্ডিয়ান। রেজিস্ট্রেশন নম্বর ${regNo}, ${cleanName} এর এসডিএফ ফান্ডে ${amount} টাকা বাকি আছে। অনুগ্রহ করে এসডিএফ ফান্ডের টাকা নগদ জমা করে দিন, অনলাইনে নয়। ${ALREADY_PAID_NOTE} ধন্যবাদ।`;
 }
 
 let cachedHangupPrompts = null;
