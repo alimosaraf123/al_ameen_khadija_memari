@@ -459,9 +459,9 @@ async function syncEligibleSdfStudents({ cycleMonth, minAmount } = {}) {
        WHERE s.is_active = TRUE
      )
      SELECT id, registration_no, student_name, class_name, father_mobile, mother_mobile, guardian_mobile,
-            ROUND((sdf_dues + GREATEST(0, exp - dep))::numeric, 2) AS sdf_due
+            ROUND(GREATEST(0, (sdf_dues + exp - dep))::numeric, 2) AS sdf_due
      FROM bal
-     WHERE (sdf_dues + GREATEST(0, exp - dep)) >= $1
+     WHERE (sdf_dues + exp - dep) >= $1
      ORDER BY class_name, registration_no`,
     [minAmt]
   );
@@ -516,7 +516,33 @@ async function syncEligibleSdfStudents({ cycleMonth, minAmount } = {}) {
     synced += 1;
   }
 
-  return { synced, minAmount: minAmt, cycleMonth: targetCycle };
+  // Remove stale pending/retry/no_mobile SDF rows for this cycle that are no longer >= minAmt
+  const validRegs = rows.map((stu) => String(stu.registration_no || '').trim()).filter(Boolean);
+  let removed = 0;
+  if (validRegs.length) {
+    const del = await pool.query(
+      `DELETE FROM due_reminder_calls
+       WHERE cycle_month = $1
+         AND reminder_kind = 'sdf'
+         AND is_test = FALSE
+         AND status IN ('pending', 'retry_later', 'no_mobile')
+         AND NOT (reg_no = ANY($2::text[]))`,
+      [targetCycle, validRegs]
+    );
+    removed = del.rowCount || 0;
+  } else {
+    const del = await pool.query(
+      `DELETE FROM due_reminder_calls
+       WHERE cycle_month = $1
+         AND reminder_kind = 'sdf'
+         AND is_test = FALSE
+         AND status IN ('pending', 'retry_later', 'no_mobile')`,
+      [targetCycle]
+    );
+    removed = del.rowCount || 0;
+  }
+
+  return { synced, removed, minAmount: minAmt, cycleMonth: targetCycle };
 }
 
 async function queueSdfTestCall({ mobile, regNo, studentName, sdfDueAmount, updatedBy }) {
@@ -550,7 +576,7 @@ async function queueSdfTestCall({ mobile, regNo, studentName, sdfDueAmount, upda
       className = rows[0].class_name || '';
       fatherMob = cleanMobile(rows[0].father_mobile) || cleanMobile(rows[0].guardian_mobile);
       motherMob = cleanMobile(rows[0].mother_mobile);
-      const calcDue = Math.round(Number(rows[0].sdf_dues || 0) + Math.max(0, Number(rows[0].exp || 0) - Number(rows[0].dep || 0)));
+      const calcDue = Math.round(Math.max(0, Number(rows[0].sdf_dues || 0) + Number(rows[0].exp || 0) - Number(rows[0].dep || 0)));
       if (calcDue > 0) finalAmt = calcDue;
     }
   }
