@@ -206,8 +206,12 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
   };
 
   const tplList: any[] = status?.templates || [];
-  const dueTpl = tplList.find((t) => t.name === 'due_fee_reminder');
-  const sdfTpl = tplList.find((t) => t.name === 'sdf_due_reminder');
+  const dueTpl = tplList.find((t) => t.name === 'due_fee_reminder_v2' && t.status === 'APPROVED')
+    || tplList.find((t) => t.name === 'due_fee_reminder_v2')
+    || tplList.find((t) => t.name === 'due_fee_reminder');
+  const sdfTpl = tplList.find((t) => t.name === 'sdf_due_reminder_v2' && t.status === 'APPROVED')
+    || tplList.find((t) => t.name === 'sdf_due_reminder_v2')
+    || tplList.find((t) => t.name === 'sdf_due_reminder');
   const noticeTpl = tplList.find((t) => t.name === 'general_notice');
 
   const checkNoticeCount = async () => {

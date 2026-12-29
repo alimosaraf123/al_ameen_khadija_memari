@@ -67,6 +67,20 @@ router.post('/templates/setup', auth, allow('super_admin', 'admin'), asyncHandle
   res.json({ success: true, results });
 }));
 
+async function resolveActiveTemplate(isSdf) {
+  const v2Name = isSdf ? 'sdf_due_reminder_v2' : 'due_fee_reminder_v2';
+  const v1Name = isSdf ? 'sdf_due_reminder' : 'due_fee_reminder';
+  try {
+    const data = await whatsapp.listTemplates();
+    const list = data?.data || [];
+    const v2 = list.find((t) => t.name === v2Name);
+    if (v2 && String(v2.status).toUpperCase() === 'APPROVED') return v2Name;
+  } catch {
+    // fall back to v1
+  }
+  return v1Name;
+}
+
 router.post('/test', auth, roles, asyncHandler(async (req, res) => {
   await schemaReady;
   const { phone, type = 'due', reg_no = '61477', student_name = 'Test Student', due_details = 'November, December', amount = 450 } = req.body || {};
@@ -75,12 +89,12 @@ router.post('/test', auth, roles, asyncHandler(async (req, res) => {
 
   const isSdf = String(type).toLowerCase() === 'sdf';
   const sentBy = req.user?.username || req.user?.name || String(req.user?.userId || 'admin');
-  const templateName = isSdf ? 'sdf_due_reminder' : 'due_fee_reminder';
+  const templateName = await resolveActiveTemplate(isSdf);
 
   try {
     const resp = isSdf
-      ? await whatsapp.sendSdfDueReminderTemplate({ to: normalized, regNo: reg_no, studentName: student_name, sdfAmount: amount })
-      : await whatsapp.sendDueFeeReminderTemplate({ to: normalized, regNo: reg_no, studentName: student_name, dueDetails: due_details, totalAmount: amount });
+      ? await whatsapp.sendSdfDueReminderTemplate({ to: normalized, regNo: reg_no, studentName: student_name, sdfAmount: amount, templateName })
+      : await whatsapp.sendDueFeeReminderTemplate({ to: normalized, regNo: reg_no, studentName: student_name, dueDetails: due_details, totalAmount: amount, templateName });
 
     const waId = resp?.messages?.[0]?.id || null;
     await pool.query(
@@ -106,7 +120,7 @@ router.post('/send-bulk', auth, roles, asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'No recipients provided.' });
   }
   const isSdf = String(type).toLowerCase() === 'sdf';
-  const templateName = isSdf ? 'sdf_due_reminder' : 'due_fee_reminder';
+  const templateName = await resolveActiveTemplate(isSdf);
   const sentBy = req.user?.username || req.user?.name || String(req.user?.userId || 'admin');
 
   let sent = 0;
@@ -129,8 +143,8 @@ router.post('/send-bulk', auth, roles, asyncHandler(async (req, res) => {
 
     try {
       const resp = isSdf
-        ? await whatsapp.sendSdfDueReminderTemplate({ to: normalized, regNo, studentName, sdfAmount: amount })
-        : await whatsapp.sendDueFeeReminderTemplate({ to: normalized, regNo, studentName, dueDetails, totalAmount: amount });
+        ? await whatsapp.sendSdfDueReminderTemplate({ to: normalized, regNo, studentName, sdfAmount: amount, templateName })
+        : await whatsapp.sendDueFeeReminderTemplate({ to: normalized, regNo, studentName, dueDetails, totalAmount: amount, templateName });
 
       const waId = resp?.messages?.[0]?.id || null;
       await pool.query(

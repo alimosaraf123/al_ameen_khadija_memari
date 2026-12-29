@@ -132,7 +132,7 @@ async function listTemplates() {
 
 const DEFAULT_BILINGUAL_TEMPLATES = [
   {
-    name: 'due_fee_reminder',
+    name: 'due_fee_reminder_v2',
     category: 'UTILITY',
     language: 'en',
     components: [
@@ -156,7 +156,7 @@ const DEFAULT_BILINGUAL_TEMPLATES = [
     ],
   },
   {
-    name: 'sdf_due_reminder',
+    name: 'sdf_due_reminder_v2',
     category: 'UTILITY',
     language: 'en',
     components: [
