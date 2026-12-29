@@ -283,6 +283,13 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
         </View>
         <View style={ws.actionRow}>
           <TouchableOpacity
+            disabled={loadingStatus}
+            onPress={() => void loadStatus()}
+            style={[ws.btn, { backgroundColor: '#475569' }, loadingStatus && { opacity: 0.6 }]}
+          >
+            {loadingStatus ? <ActivityIndicator size="small" color="#fff" /> : <Text style={ws.btnText}>↻ Status</Text>}
+          </TouchableOpacity>
+          <TouchableOpacity
             disabled={settingUp}
             onPress={handleSetupTemplates}
             style={[ws.btn, ws.btnTeal, settingUp && { opacity: 0.6 }]}
@@ -388,6 +395,12 @@ export default function WhatsAppBulkPanel({ dueRows, sdfLogs }: Props) {
           })}
         </View>
       )}
+
+      {status?.template_error ? (
+        <Text style={[ws.resultText, { backgroundColor: '#fee2e2', color: '#991b1b' }]}>
+          Meta API Error: {status.template_error}
+        </Text>
+      ) : null}
 
       {lastResult ? <Text style={ws.resultText}>{lastResult}</Text> : null}
 
